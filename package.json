@@ -1,0 +1,20 @@
+{
+  "name": "kavach",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Kavach - LLM security gateway (prompt-injection firewall). Phase 0: evaluation corpus & replay harness.",
+  "workspaces": [
+    "packages/core",
+    "packages/service",
+    "packages/web",
+    "eval/harness"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "typescript": "^5.9.3"
+  }
+}

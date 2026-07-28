@@ -1,0 +1,13 @@
+{
+  "name": "@kavach/core",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Detection logic: heuristics, embedding compare, policy - pure, testable. Not implemented in Phase 0.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "echo \"no implementation yet (Phase 0)\"",
+    "test": "echo \"no implementation yet (Phase 0)\""
+  }
+}

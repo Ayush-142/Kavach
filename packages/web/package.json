@@ -1,0 +1,10 @@
+{
+  "name": "@kavach/web",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Next.js dashboard + review UI. Not implemented in Phase 0.",
+  "scripts": {
+    "build": "echo \"no implementation yet (Phase 0)\"",
+    "test": "echo \"no implementation yet (Phase 0)\""
+  }
+}

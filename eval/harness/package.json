@@ -1,0 +1,12 @@
+{
+  "name": "@kavach/eval-harness",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Replay harness + ablation runner: feeds a labeled split through any detector config and emits the Section 5 metrics table.",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/**/*.test.js"
+  }
+}

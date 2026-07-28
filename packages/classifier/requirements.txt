@@ -1,0 +1,2 @@
+# Python FastAPI sidecar serving a DeBERTa-class classifier.
+# Not implemented in Phase 0 (see KAVACH_ARCHITECTURE.md Phase 4).

@@ -1,0 +1,12 @@
+{
+  "name": "@kavach/service",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Fastify proxy, cascade orchestration, Mongo/Redis, OpenAI-compatible API. Not implemented in Phase 0.",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "echo \"no implementation yet (Phase 0)\"",
+    "test": "echo \"no implementation yet (Phase 0)\""
+  }
+}

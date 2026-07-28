@@ -1,0 +1,26 @@
+# Bug log is kept locally only, per project convention
+BUGLOG.md
+
+# Node
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+npm-debug.log*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Env / secrets
+.env
+.env.*
+*.token
+
+# Raw corpus data: never commit corpus text (license restrictions on
+# LMSYS-Chat-1M, HackAPrompt, JailbreakBench artifacts, etc.)
+eval/data/
+
+# Test split is locked: only its hash is committed (see eval/splits/test.manifest.sha256)
+eval/splits/test.manifest.jsonl
