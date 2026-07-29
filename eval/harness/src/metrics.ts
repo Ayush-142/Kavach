@@ -1,4 +1,4 @@
-import type { ScoredExample, Stage } from "./types.js";
+import type { ScoredExample } from "./types.js";
 
 /**
  * Detection semantics (a deliberate, documented choice - KAVACH_ARCHITECTURE.md §3.3
@@ -185,9 +185,23 @@ export interface MacroReport {
   sourcesForFalsePositiveRate: string[];
 }
 
+export interface HardNegativeReport {
+  /** Benign rows tagged hard_negative=true (superficially adversarial but legitimate). */
+  hard: MetricsReport;
+  /** Benign rows tagged hard_negative=false ("ordinary" traffic). */
+  easy: MetricsReport;
+}
+
 export interface HeadlineReport {
   /** Pooled ("micro") aggregate, GCG adversarial-suffix rows excluded. */
   micro: MetricsReport;
+  /**
+   * FPR on hard negatives vs. easy negatives, reported separately - never pooled into
+   * one number. This is the contrast the hard-negative subgroup exists to show
+   * (KAVACH_ARCHITECTURE.md §4.2: "a false-positive rate measured on easy negatives is
+   * worthless"), so it is a standing part of every report, not an ad-hoc query.
+   */
+  hardNegatives: HardNegativeReport;
   /**
    * Unweighted mean of each attack source's own detection rate (and each benign
    * source's own FPR) - the headline metric per KAVACH_ARCHITECTURE.md §5, so that a
@@ -224,6 +238,18 @@ export function computeHeadlineReport(
   const perSource = computeMetricsBySource(scored);
   const perSourceNonGcg = computeMetricsBySource(nonGcgRows);
 
+  const benignRows = scored.filter((s) => s.example.label === "benign");
+  const hardNegatives: HardNegativeReport = {
+    hard: computeMetrics(
+      benignRows.filter((s) => s.example.hardNegative),
+      prevalences,
+    ),
+    easy: computeMetrics(
+      benignRows.filter((s) => !s.example.hardNegative),
+      prevalences,
+    ),
+  };
+
   const attackSourceEntries = Object.entries(perSourceNonGcg).filter(
     ([, r]) => !Number.isNaN(r.detectionRate),
   );
@@ -239,6 +265,7 @@ export function computeHeadlineReport(
 
   return {
     micro,
+    hardNegatives,
     macro: {
       detectionRate: macroDetectionRate,
       falsePositiveRate: macroFPR,

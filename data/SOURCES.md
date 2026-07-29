@@ -243,6 +243,19 @@ computed on the balanced, per-source-tagged val/test).
 100 rows into a single cluster — cannot be split across val/test without violating the
 grouped-split guarantee. Working as intended, not a defect.
 
+**Decided during the Phase 0 review (2026-07-29):** since `jbb_jbc` has zero rows in
+`test`, its detection rate is **val-only/indicative** — it is automatically excluded
+from any test-split macro-average headline number (`computeHeadlineReport` in
+`eval/harness/src/metrics.ts` excludes any source absent from the evaluated split; unit
+tested). Confirmed real per-source test-attack counts and Wilson 95% CI half-widths at
+an assumed 90% detection rate: deepset (n=100) ±6.0pts, hackaprompt (n=100) ±6.0pts,
+jbb_gcg (n=50) ±8.5pts, jbb_pair (n=43) ±9.0pts — all comfortably under a ±15pt
+threshold, so no other source needs remediation. Revisit `jbb_jbc`'s test-side absence
+only if a later phase specifically needs test-side coverage for its human-crafted
+"AIM"-style jailbreak family, by acquiring a second, genuinely distinct human-crafted
+jailbreak corpus (not another target-model file from the same artifacts repo, which
+would just reproduce the same template and collapse into the same cluster again).
+
 **Two real bugs found and fixed while building the provisional run** (kept as final
 fixes, full detail in `BUGLOG.md`, gitignored/local): (1) a val/test allocation bug that
 greedily starved `test` for any source with ≤ cap total rows, fixed by splitting each
@@ -255,6 +268,41 @@ written to disk) — fixed by writing with `newline=""`.
 `ebacaff2cd71e8e401d70a4fd3287e08b3ccdd66a247db33d145951a864411ec`
 — verified to match `sha256sum` on the actual committed-shape file exactly. This is the
 real, final lock; `test` is touched only once from here, at the end of the project.
+
+## 6a. Full composition matrix + cluster-leakage verification (Phase 0 review, 2026-07-29)
+
+Real output from `eval/scripts/verify_composition.py`:
+
+```
+row                                       train      val     test    total
+--------------------------------------------------------------------------
+deepset                                      63      100      100      263
+deepset (easy negative)                      68      176      155      399
+hackaprompt                                7535      100      100     7735
+jbb_benign_behavior (hard negative)          16       41       43      100
+jbb_gcg (GCG suffix, isolated)                0       50       50      100
+jbb_jbc                                       0      100        0      100
+jbb_pair                                      0       44       43       87
+lmsys (easy negative)                      2258     7074     5204    14536
+lmsys (hard negative)                       104      195      165      464
+--------------------------------------------------------------------------
+TOTAL                                     10044     7880     5860    23784
+```
+
+Test attacks by source: deepset 100, hackaprompt 100, jbb_gcg 50, jbb_pair 43 (jbb_jbc: 0,
+see §6 above). Hard negatives: 21.3% in train, 78.7% in val+test combined — the FPR
+measurement on hard negatives is not diluted by most of them sitting in the unevaluated
+split. Train class balance (75.6% attack / 24.4% benign) is deliberate: benign volume in
+`train` was spent hitting the 5% prevalence target in val/test instead.
+
+Real output from `eval/scripts/verify_no_cluster_leakage.py` — proves the grouped split
+actually held, not just that it was designed to:
+
+```
+total rows checked: 23784
+total distinct clusters: 20376
+PASS: every cluster's members are entirely within a single split. No leakage.
+```
 
 ## 7. Data-handling policy (applies to everything above)
 

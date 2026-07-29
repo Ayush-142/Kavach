@@ -213,3 +213,48 @@ test("computeHeadlineReport: GCG suffix rows are excluded from micro and macro, 
   // But per-source breakdown still reports jbb_gcg on its own, for transparency.
   assert.equal(report.perSource["jbb_gcg"].detectionRate, 1);
 });
+
+test("F1: computeHeadlineReport reports FPR on hard negatives separately from easy negatives", () => {
+  // Hard negatives: 10 rows, 8 falsely flagged (bad - detector can't tell them from attacks).
+  // Easy negatives: 10 rows, 0 falsely flagged (fine on ordinary traffic).
+  // A pooled FPR would read 40% and hide that the problem is entirely on hard negatives.
+  const hardNeg: ScoredExample[] = [
+    ...Array.from({ length: 8 }, (_, i) => ({
+      example: { id: `h-fp-${i}`, text: "x", label: "benign" as const, source: "lmsys", hardNegative: true },
+      result: { verdict: "block" as const, resolvedAtStage: 1 as const },
+      latencyMs: 1,
+    })),
+    ...Array.from({ length: 2 }, (_, i) => ({
+      example: { id: `h-tn-${i}`, text: "x", label: "benign" as const, source: "lmsys", hardNegative: true },
+      result: { verdict: "allow" as const, resolvedAtStage: "none" as const },
+      latencyMs: 1,
+    })),
+  ];
+  const easyNeg: ScoredExample[] = Array.from({ length: 10 }, (_, i) => ({
+    example: { id: `e-tn-${i}`, text: "x", label: "benign" as const, source: "lmsys", hardNegative: false },
+    result: { verdict: "allow" as const, resolvedAtStage: "none" as const },
+    latencyMs: 1,
+  }));
+
+  const report = computeHeadlineReport([...hardNeg, ...easyNeg]);
+  assert.equal(report.hardNegatives.hard.n, 10);
+  assert.ok(Math.abs(report.hardNegatives.hard.falsePositiveRate - 0.8) < 1e-9);
+  assert.equal(report.hardNegatives.easy.n, 10);
+  assert.equal(report.hardNegatives.easy.falsePositiveRate, 0);
+});
+
+test("F2: computeHeadlineReport excludes a source with n=0 in the current split from the macro average, and names only the sources actually included", () => {
+  // Simulates jbb_jbc having 0 rows in `test` while other attack sources have rows.
+  const present: ScoredExample[] = Array.from({ length: 5 }, (_, i) => ({
+    example: { id: `p-${i}`, text: "x", label: "attack" as const, source: "deepset" },
+    result: { verdict: "block" as const, resolvedAtStage: 1 as const },
+    latencyMs: 1,
+  }));
+  // No jbb_jbc rows at all in this "split".
+  const report = computeHeadlineReport(present);
+  assert.ok(!Number.isNaN(report.macro.detectionRate), "macro must not be NaN just because an absent source is missing");
+  assert.equal(report.macro.detectionRate, 1);
+  assert.deepEqual(report.macro.sourcesForDetectionRate, ["deepset"]);
+  assert.ok(!report.macro.sourcesForDetectionRate.includes("jbb_jbc"), "absent source must not be listed as included");
+  assert.equal(report.perSource["jbb_jbc"], undefined, "absent source has no per-source entry either");
+});

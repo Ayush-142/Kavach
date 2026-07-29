@@ -11,7 +11,8 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "verify-build-paths": "node scripts/verify-build-paths.mjs",
+    "test": "npm run test --workspaces --if-present && npm run verify-build-paths"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

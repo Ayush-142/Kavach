@@ -2,11 +2,24 @@
   "name": "@kavach/service",
   "private": true,
   "version": "0.0.0",
-  "description": "Fastify proxy, cascade orchestration, Mongo/Redis, OpenAI-compatible API. Not implemented in Phase 0.",
+  "description": "Fastify proxy, cascade orchestration, Mongo/Redis, OpenAI-compatible API.",
   "type": "module",
-  "main": "dist/index.js",
+  "main": "dist/src/server.js",
   "scripts": {
-    "build": "echo \"no implementation yet (Phase 0)\"",
-    "test": "echo \"no implementation yet (Phase 0)\""
+    "build": "tsc -p tsconfig.json && node -e \"fs=require('fs');fs.mkdirSync('dist/test/fixtures',{recursive:true});for(const f of fs.readdirSync('test/fixtures'))fs.copyFileSync('test/fixtures/'+f,'dist/test/fixtures/'+f)\"",
+    "test": "npm run build && node --test dist/**/*.test.js",
+    "start": "npm run build && node dist/src/server.js",
+    "seed-key": "npm run build && node dist/scripts/seed-key.js",
+    "capture-fixture": "npm run build && node dist/scripts/capture-fixture.js",
+    "measure-latency": "npm run build && node dist/scripts/measure-latency.js",
+    "demo": "npm run build && node dist/scripts/demo.js"
+  },
+  "dependencies": {
+    "@kavach/core": "*",
+    "@kavach/eval-harness": "*",
+    "fastify": "^5.0.0",
+    "mongodb": "^6.10.0",
+    "redis": "^4.7.0",
+    "dotenv": "^16.4.5"
   }
 }

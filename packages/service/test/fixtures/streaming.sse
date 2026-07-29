@@ -1,0 +1,6 @@
+data: {"choices":[{"delta":{"content":"fixture capture ok","role":"assistant"},"index":0}],"created":1785298584,"id":"l35paq6ODpP6juMPlejNqQw","model":"gemini-flash-latest","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"extra_content":{"google":{"thought_signature":"Eo0FCooFARFNMg+ZdLE1wHEfEWsrHNxVLhMDAZe2Ykrxfhx5zoQCAQRpmpBS4xvfaSK1KZ5yjQLIyeMl0FPYg6AVc18JpOvUSjSspQ2d85gy3XXI9zrKNrZVl/pVbK69lfMEyvhMfYaxBesvBmqtcKdvG8zkfJvsyrMHbQPs0pY5RBR0qJ1SHL4P8DJ1ct6n8J+lv7DDK57bByRnzGupqMFTOtjvdoj9LE8lTgg8UNVGOSQ/gzyHzLqNzGwDQMvh7rdBYapB9jN1BNYCMRp7ZolD6QYT9SBdXe5T6J5Mh2EK3T7QLGb0QAoKCmJU/G0ptv56sN7vgbvyRbgYpl/p1XyWic1e7Xa6mx7GZPhUxh1alYucSCLs65PVzhC1OFaiXhj97SijslyOINL6WbZw5ACYCr6bDF74LpRjtXkDyz/IpIC4G3JYLq8XeHdyu1ixZejI/q2pK+SrMM1ssp2Pz7TL5yl0+9j2ANTGlstGdAUj/sYuGmaN+pgv43UAR7L+2MqunbHXst5ZvqFEp7J8Ya8MFUEd+qEtOEghddLMD8s7j0miFzXBdhTjQrLKdGA6AUsEcCCWnZRH61Xz0X4GgoJZVxZyHbXvq4uGrgdB6CCz0D5v1qR8onYB27Zl4LlfObdV3zOOVW6xrKrTTrzIv5iBC3UeK/YvHAdk1Mx1SDNbFYiWKICZglMMrcP/nD6vSgGHMO1HfsQyF68zCB/mpB7rssPVDWIEyqq5wpNWacCoNmhq5gyaXq/0ERh8VPAEbm8B0ou5MS8Xv86oA70oHu55w97Zqvk8gusRf0ZX60oO7qrBgX1oj9SBUWpdYQwGG0X5v4+GwqCprurx3944xMC5fD02Kv+841J0XSvv4ek="}},"role":"assistant"},"finish_reason":"stop","index":0}],"created":1785298584,"id":"l35paq6ODpP6juMPlejNqQw","model":"gemini-flash-latest","object":"chat.completion.chunk"}
+
+data: [DONE]
+

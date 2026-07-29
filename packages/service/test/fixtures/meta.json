@@ -1,0 +1,5 @@
+{
+  "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "model": "gemini-flash-latest",
+  "capturedAt": "2026-07-29T04:16:24.817Z"
+}

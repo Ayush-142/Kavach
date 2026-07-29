@@ -60,12 +60,75 @@ KAVACH_ARCHITECTURE.md §9 puts the embedding-index build.
 - **If hosted API is kept:** p95 added latency <= **150 ms** (network round-trip alone
   can eat 30-80ms depending on region/provider).
 
-**Phase-1-specific bar (new — this is what Phase 1's acceptance criterion is actually
-measured against, since Phase 1 has no detection stages at all yet):** pure Fastify
-passthrough overhead (routing + forwarding, zero cascade) should be **p95 <= 5 ms
-added latency on the dev machine** (KAVACH_ARCHITECTURE.md §5's latency protocol:
-first 10 iterations discarded as warmup, >= 200 post-warmup samples, dev-machine
-numbers explicitly labeled provisional until re-measured on the deployed Azure VM in
-Phase 7). This is a small fraction of the eventual 60-150ms full-cascade budget,
-appropriate for a phase that adds no detection work at all — Phase 1's whole point is
-to measure "overhead of nothing" so later phases have something to subtract.
+**Phase-1-specific bar (proposed pre-implementation):** pure Fastify passthrough
+overhead (routing + forwarding, zero cascade) should be **p95 <= 5 ms added latency on
+the dev machine** (KAVACH_ARCHITECTURE.md §5's latency protocol: first 10 iterations
+discarded as warmup, >= 200 post-warmup samples, dev-machine numbers explicitly
+labeled provisional until re-measured on the deployed Azure VM in Phase 7).
+
+**Real measurement against this bar (2026-07-29, dev machine, 200 post-warmup samples
+each) — result: FAIL, with a diagnosed cause, not just a number:**
+
+| scenario | pairwise-delta p50 | pairwise-delta p95 | vs. 5ms bar |
+|---|---|---|---|
+| non-streaming, real Ollama (`llama3.2:1b`) upstream | 7.8ms | **105.5ms** | FAIL, but this number is dominated by LLM inference-time variance, not proxy overhead — see below |
+| non-streaming, fast/consistent mock upstream | 5.7ms | **8.3ms** | FAIL |
+| streaming (TTFB), fast/consistent mock upstream | 4.7ms | **6.7ms** | FAIL (closer) |
+
+**Why the real-Ollama number is not the right instrument:** per-arm stats for that run
+were direct p50=643ms/p95=765ms vs. proxied p50=653ms/p95=776ms — only ~9-11ms apart,
+yet the *pairwise* delta's p95 was 105ms. This is the exact phenomenon flagged during
+planning (plan R4): direct and proxied calls to a real, variable-latency generative
+model are not measuring the same instant of system state, so LLM-side jitter (prompt
+processing, scheduling, thermal/contention noise on a small local model) shows up in
+the pairwise delta as if it were proxy overhead, when it isn't. **The mock-upstream
+measurement (fast, near-constant latency) is the correct instrument for isolating the
+proxy's own contribution**, and is what the pass/fail bar should be judged against.
+
+**Root cause of the ~8ms mock-upstream overhead, measured directly, not guessed:**
+`resolveKeyConfig` (the per-request Mongo `findOne` config lookup) alone costs
+**p50=2.6ms, p95=2.9ms** in isolation (100 calls, 10 discarded as warmup) — roughly
+half of the total measured overhead. The remainder is Fastify request handling
+(routing, the custom raw-body-capturing content-type parser) plus per-request outbound
+`fetch()` setup. Both are on the critical path for every request in the current design,
+since resolving which upstream/policy to use for a key requires the DB lookup before
+forwarding can start.
+
+**Decision (2026-07-29): option 2, fix the bottleneck, keep the bar at 5ms.** Per-key
+config is read-heavy, tiny, and changes rarely — a textbook cache candidate — and
+"we measured, found the bottleneck, fixed it, re-measured" is the story worth having,
+not "we moved the goalpost." Implemented:
+- An in-process TTL cache (`packages/service/src/configCache.ts`, plain `Map` +
+  expiry, no new dependency) in front of `resolveKeyConfig`, default TTL 60s
+  (`CONFIG_CACHE_TTL_MS`).
+- **Negative caching**: "key not found" is cached too, with the same TTL - otherwise
+  a stream of unknown/garbage keys bypasses the cache entirely and hammers Mongo on
+  every request, which is exactly the adversarial traffic shape this product expects.
+- Staleness consequence documented in `KAVACH_ARCHITECTURE.md` §7, not hidden: a
+  revoked/modified key is honored for up to `CONFIG_CACHE_TTL_MS` after the change.
+- Also fixed while on the hot path: the Mongo request-log write was found to be
+  `await`ed before the handler returned. Changed to fire-and-forget with its own
+  `.catch()` (`logRequestFireAndForget` in `server.ts`) - a Mongo hiccup on the log
+  write must never add client latency or crash a request.
+
+**Re-measured (2026-07-29, same protocol, same three scenarios) — before/after:**
+
+| scenario | pairwise-delta p95 (before) | pairwise-delta p95 (after) | vs. 5ms bar |
+|---|---|---|---|
+| non-streaming, fast/consistent mock upstream | 8.3ms | **2.7ms** | **PASS** |
+| streaming (TTFB), fast/consistent mock upstream | 6.7ms | **2.0ms** | **PASS** |
+| non-streaming, real Ollama upstream (reference only) | 105.5ms | 58.0ms | still FAIL on the pairwise-delta statistic, still the wrong instrument (see below) |
+
+**Bar holds at 5ms — both mock-upstream scenarios genuinely pass** after the fix, a
+real ~3-4x reduction (8.3ms → 2.7ms non-streaming, 6.7ms → 2.0ms streaming), not a
+redefinition. The real-Ollama reference run still fails on the noisy pairwise-delta
+statistic, exactly as expected: LLM inference jitter is not something the proxy can
+control, and the *per-arm* numbers confirm the fix worked there too - direct
+p50=347.6ms/p95=402.0ms vs. proxied p50=348.0ms/p95=420.4ms, a gap of well under 1ms at
+the median (down from ~9-11ms before the fix). This reference row is kept in the table
+for honesty and continuity, not as a gating measurement.
+
+This is a small fraction of the eventual 60-150ms full-cascade budget — Phase 1's whole
+point is to measure "overhead of nothing" so later phases have something real to
+subtract, and it now does, with the bottleneck found and fixed rather than the bar
+quietly loosened.

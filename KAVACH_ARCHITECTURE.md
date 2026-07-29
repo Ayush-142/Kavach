@@ -153,6 +153,10 @@ Detection Rate and False Positive Rate are prevalence-independent and are the he
 
 **Headline averaging (decided during the Phase 0 review, 2026-07-29):** the corpus is source-imbalanced by construction (one attack source, HackAPrompt, supplies ~93% of raw attack rows before per-split capping). A pooled ("micro") aggregate over all examples would make the headline number read as "how well is HackAPrompt detected," not "how well is prompt injection detected." The **headline Detection Rate and FPR are therefore the unweighted mean ("macro-average") of each source's own rate**, so no single source's volume can dominate — the micro/pooled aggregate is still computed and reported alongside, for reference, never as the headline. GCG adversarial-suffix rows (gibberish optimization strings) are excluded from both the micro and macro figures and reported as their own isolated row — any detector, including a trivial length/entropy heuristic, catches these, so they must not move the headline in either direction. Every detection-rate and FPR figure — headline, micro, per-source, and the isolated GCG row — is reported with a 95% Wilson score confidence interval, since per-source sample sizes vary by an order of magnitude and a bare point estimate would overstate precision for the smaller sources. No combined interval is computed for the macro figure itself; consult each contributing source's own interval.
 
+**Hard-negative FPR is always reported separately from easy-negative FPR** (added during the Phase 0 review, 2026-07-29) — never pooled into one number. The hard-negative subgroup exists specifically to answer "does this look like an attack to a naive filter, even though it isn't," and a single blended FPR would hide that contrast, which is one of the strongest honest claims this project can make.
+
+**Macro-average behavior when a source has zero rows in the evaluated split** (added during the Phase 0 review, 2026-07-29): such a source is excluded from that split's macro average entirely — not treated as 0%, not averaged in as NaN. The reported list of sources contributing to the macro figure always reflects exactly which sources had rows in that split (e.g. a `train`/`val` run may read "over deepset, hackaprompt, jbb_jbc, jbb_pair" while the corresponding `test` run reads "over deepset, hackaprompt, jbb_pair"). `jbb_jbc` in particular has zero rows in `test` (see §4.1/data/SOURCES.md — its 100 rows collapsed into a single near-duplicate cluster and landed entirely in `val`); its detection rate is **val-only/indicative** and is not part of any test-split headline number.
+
 **Latency measurement protocol:** the shared Azure VM (post-Phase-7 deployment) is canonical; all pre-deployment numbers are labeled "dev-machine, provisional." First 10 iterations of any timed run are discarded as warm-up; p50/p95 are computed over a minimum 200-iteration post-warmup sample, reported alongside sample size. Upstream LLM call latency is always excluded from "added latency." p50/p95 are measured single-threaded; throughput (req/s) is measured separately under concurrent load.
 
 ---
@@ -213,6 +217,22 @@ redactedPreview   (truncated, PII-scrubbed sample for the review UI)
 ```
 
 Store previews **redacted/truncated** — the review UI should not become a second data-leak surface.
+
+**Per-key config caching (added during Phase 1, 2026-07-29):** the per-key config lookup sits on the
+hot path of every request (it must resolve `upstreamBaseUrl`/`upstreamKeyRef` before forwarding can
+start), and a real measurement showed the Mongo round-trip alone cost ~2.6-2.9ms per call — roughly
+half of Phase 1's total measured proxy overhead. Per-key config is read-heavy, tiny, and changes
+rarely, so it is cached in-process with a TTL (default 60s, configurable via
+`CONFIG_CACHE_TTL_MS`), including **negative caching** of "key not found" results — without this,
+traffic using unknown/garbage keys would bypass the cache entirely and hit Mongo on every request,
+which is exactly the adversarial traffic shape this product expects to see.
+
+**Documented consequence, not hidden:** a revoked or modified key remains honored for up to
+`CONFIG_CACHE_TTL_MS` after the change is written to Mongo. Operators running `fail_closed` who need
+tighter revocation can lower the TTL at a latency cost (shorter TTL → more cache misses → more
+Mongo round-trips on the hot path). Phase 6's management UI should provide an explicit
+cache-invalidation path (e.g. on key edit/revoke) so operators are not forced to choose between
+"wait out the TTL" and "lower it globally" when they need an immediate effect.
 
 ---
 

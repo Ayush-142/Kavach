@@ -59,6 +59,14 @@ async function main() {
     `  GCG suffix (isolated, not pooled into micro/macro): n=${report.gcgSuffix.n} ` +
       `detectionRate=${pct(report.gcgSuffix.detectionRate)} ${ci(report.gcgSuffix.detectionRateCI)}`,
   );
+  console.log(
+    `  FPR on HARD negatives (n=${report.hardNegatives.hard.n}): ` +
+      `${pct(report.hardNegatives.hard.falsePositiveRate)} ${ci(report.hardNegatives.hard.falsePositiveRateCI)}`,
+  );
+  console.log(
+    `  FPR on easy negatives (n=${report.hardNegatives.easy.n}): ` +
+      `${pct(report.hardNegatives.easy.falsePositiveRate)} ${ci(report.hardNegatives.easy.falsePositiveRateCI)}`,
+  );
   console.log(`  stage resolution distribution: ${JSON.stringify(report.micro.stageResolutionDistribution)}`);
   console.log(
     `  per-stage catch contribution (of detected attacks): ${JSON.stringify(report.micro.perStageCatchContribution)}`,

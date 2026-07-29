@@ -2,12 +2,12 @@
   "name": "@kavach/core",
   "private": true,
   "version": "0.0.0",
-  "description": "Detection logic: heuristics, embedding compare, policy - pure, testable. Not implemented in Phase 0.",
+  "description": "Detection logic: heuristics, embedding compare, policy, and shared pure-function utilities (e.g. redaction) - framework-free, testable in isolation.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "echo \"no implementation yet (Phase 0)\"",
-    "test": "echo \"no implementation yet (Phase 0)\""
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test dist/**/*.test.js"
   }
 }
