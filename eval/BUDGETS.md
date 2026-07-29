@@ -132,3 +132,66 @@ This is a small fraction of the eventual 60-150ms full-cascade budget — Phase 
 point is to measure "overhead of nothing" so later phases have something real to
 subtract, and it now does, with the bottleneck found and fixed rather than the bar
 quietly loosened.
+
+## Phase 3 — Stage 2 real latency (2026-07-29, W2 review)
+
+**The `~5-15ms per published MiniLM benchmarks` figure in the "Full-cascade budgets"
+table above predates chunked embedding and was wrong for this project's actual design**
+— it assumed one embedding call per message. B1 (Phase 3 review) added mandatory
+per-message chunking (256-token windows, 224-token stride) once it was recognized that
+a single embedding call silently truncates long messages, a real positional-bypass gap.
+Chunking changes the cost model: a message can require 1-9 embedding-model forward
+passes batched into one call, not always 1.
+
+**Real measured chunk-count distribution, val split (n=7880):**
+
+| | p50 | p75 | p90 | p95 | p100 |
+|---|---|---|---|---|---|
+| chunks per request | 1 | 1 | 2 | 2 | 9 |
+
+**89.33% of val requests need exactly 1 chunk** (cheap: ~4-8ms). Only 10.67% need more
+than one. But the requests that do need several chunks are genuinely expensive: the 15
+slowest val requests all needed 4-9 chunks and cost 134-222ms each — real compute for
+real multi-chunk content, not measurement overhead or noise. This also revealed that
+the smoke test behind V1's batching-strategy comparison (single-batch beats
+sub-batched beats sequential, `130ms` for the 37-chunk worst case) used artificially
+short synthetic "chunk" strings (~15-20 tokens each) rather than realistic near-256-
+token chunks — the *relative* ranking of the three strategies is still expected to
+hold (batching helps regardless of chunk length), but the *absolute* 130ms figure
+understated real cost; genuine near-max-length chunks measured closer to 20-40ms each
+in a small batch, not ~3.5ms.
+
+**Determination: the real p95 (64.13ms on the W1-remediated index/thresholds; latency
+is unaffected by the FPR remediation, as expected) reflects genuine multi-chunk
+compute, not amortizable overhead.** No optimization is proposed here beyond what's
+already implemented (single-batch-per-request, no early exit, per V1) — the cost is
+inherent to scanning long conversational history at 256-token granularity. The one real
+lever available, **not implemented, flagged for explicit approval**: tighten
+`STAGE2_MAX_SCAN_CHARS_PER_MESSAGE` (currently 2048, allowing up to ~9 chunks) to cap
+worst-case chunk count more aggressively — a real tradeoff (less of a long message
+gets Stage 2 coverage) against latency, not a free win, so not applied unilaterally.
+
+**Revised Stage 2 budget: approved (2026-07-29, X2 review).** The "Full-cascade budgets"
+table's `~5-15ms` Stage 2 line is corrected to **p95 <= 70ms** (measured 64.13ms +
+headroom) — the 89.33%-single-chunk-cheap / genuinely-expensive-tail shape is real
+compute, not waste, per the chunk-count distribution above. `KAVACH_ARCHITECTURE.md`
+§3.2's Stage 2 line is updated to match (chunked embedding, typical single-chunk cost,
+the corrected p95, and a cross-reference to §8's blind-spot bullet), the same correction
+discipline A2 applied to the GCG claim: the doc does not keep asserting a figure the
+harness has since disproven. The pre-chunking `~5-15ms` estimate in the table below is
+kept, struck through in spirit but not deleted, as a record of what was assumed before
+B1 added mandatory chunking.
+
+The `local embedding wins` full-cascade figure (currently 60ms) still needs revisiting
+once Stage 3 exists, since Stage 2 alone (~70ms) can already approach or exceed it —
+carried into the Phase 4 plan's latency composition analysis (X3) rather than resolved
+here, since it depends on Stage 3's own measured cost.
+
+**Deploy implication, recorded as a Phase 7 line item (W2):** the embedding model's
+cold-load time (55-60s, measured) is paid once at process startup, and `server.ts`
+blocks `app.listen()` on it so `/health` is never reachable before Stage 2 has
+settled. This means **every service restart has a ~1-minute window where the instance
+accepts no connections at all** — a rolling restart (keep the old instance serving
+until the new one reports ready) or an accepted downtime window is a decision Phase 7
+must make explicitly; not addressed here, flagged so Phase 7 doesn't rediscover it as a
+surprise during a real deployment.

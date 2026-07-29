@@ -20,6 +20,10 @@ export interface LogRequestInput {
   resolvedAtStage?: ResolvedStage;
   signals?: Record<string, unknown>;
   stage1LatencyMs?: number;
+  /** Phase 3: undefined when Stage 2 never ran (Stage 1 already resolved the request,
+   * or Stage 2 was unavailable) - same "absent, not zero" convention stage1LatencyMs
+   * already established. */
+  stage2LatencyMs?: number;
 }
 
 export async function logRequest(input: LogRequestInput): Promise<RequestLogDocument> {
@@ -33,6 +37,7 @@ export async function logRequest(input: LogRequestInput): Promise<RequestLogDocu
     signals: input.signals ?? {},
     latencyMs: {
       stage1: input.stage1LatencyMs,
+      stage2: input.stage2LatencyMs,
       upstream: input.upstreamLatencyMs,
       total: input.totalLatencyMs,
     },

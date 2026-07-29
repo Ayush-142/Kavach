@@ -7,9 +7,17 @@ import { forwardChatCompletions, UpstreamFailureError } from "./proxy.js";
 import { logRequest, type LogRequestInput } from "./logging.js";
 import { pingMongo } from "./mongo.js";
 import { pingRedis } from "./redis.js";
-import { extractUserMessageTexts, runStage1Cascade } from "./cascade.js";
+import { extractUserMessageTexts, runCascade, type Stage2Runtime } from "./cascade.js";
+import { loadStage2Runtime } from "./stage2Runtime.js";
 
-export function buildServer(): FastifyInstance {
+/**
+ * `stage2` is injected (not loaded internally) so `buildServer()` stays synchronous and
+ * testable without paying the ~55-60s model cold-load cost - `main()` below is the only
+ * caller that does the real eager-load-before-listen() sequence (Phase 3 plan). Passing
+ * nothing (the default, `null`) means Stage 2 is unavailable - every request falls back
+ * to Stage-1-only per key `availabilityMode` (§3.4), same as a genuine load failure.
+ */
+export function buildServer(stage2: Stage2Runtime | null = null): FastifyInstance {
   const app = Fastify({
     bodyLimit: ENV.BODY_LIMIT_BYTES, // R3: deliberate limit for real LLM payloads
   });
@@ -28,10 +36,11 @@ export function buildServer(): FastifyInstance {
 
   app.get("/health", async (_req, reply) => {
     const [mongoOk, redisOk] = await Promise.all([pingMongo(), pingRedis()]);
+    const stage2Ok = stage2 !== null;
     if (mongoOk && redisOk) {
-      return reply.code(200).send({ status: "ok", mongo: true, redis: true });
+      return reply.code(200).send({ status: "ok", mongo: true, redis: true, stage2: stage2Ok });
     }
-    return reply.code(503).send({ status: "degraded", mongo: mongoOk, redis: redisOk });
+    return reply.code(503).send({ status: "degraded", mongo: mongoOk, redis: redisOk, stage2: stage2Ok });
   });
 
   app.post("/v1/chat/completions", async (req, reply) => {
@@ -64,26 +73,42 @@ export function buildServer(): FastifyInstance {
 
     const rawBody = (req as unknown as { rawBody: Buffer }).rawBody;
 
-    // Phase 2 (plan §5): Stage 1 only - Stage 2/3 don't exist yet. `detectionEnabled:
-    // false` reproduces the exact Phase 1 passthrough path (D#, plan P5) so the
-    // "overhead of nothing" baseline stays independently re-measurable.
+    // `detectionEnabled: false` reproduces the exact Phase 1 passthrough path (D#, plan
+    // P5) so the "overhead of nothing" baseline stays independently re-measurable.
     const detectionEnabled = keyConfig.detectionEnabled !== false;
     let cascadeVerdict: "allow" | "flag" | "block" = "allow";
-    let cascadeResolvedAtStage: 1 | "none" = "none";
+    let cascadeResolvedAtStage: 1 | 2 | "none" = "none";
     let cascadeSignals: Record<string, unknown> = {};
     let stage1LatencyMs: number | undefined;
+    let stage2LatencyMs: number | undefined;
 
     if (detectionEnabled) {
-      const stage1Start = performance.now();
       const userMessages = extractUserMessageTexts(req.body);
-      const cascade = runStage1Cascade(userMessages, keyConfig.sensitivity);
-      stage1LatencyMs = performance.now() - stage1Start;
+      const cascade = await runCascade(userMessages, keyConfig.sensitivity, stage2);
+      stage1LatencyMs = cascade.stage1LatencyMs;
+      stage2LatencyMs = cascade.stage2LatencyMs;
 
       cascadeVerdict = cascade.verdict;
       cascadeResolvedAtStage = cascade.resolvedAtStage;
-      cascadeSignals = { truncatedScan: cascade.truncatedScan, ruleHits: cascade.ruleHits };
+      cascadeSignals = {
+        truncatedScan: cascade.truncatedScan,
+        ruleHits: cascade.ruleHits,
+        stage2Ran: cascade.stage2Ran,
+        stage2TruncatedScan: cascade.stage2TruncatedScan,
+        stage2MaxSimilarity: cascade.stage2MaxSimilarity,
+        stage2MatchedRefId: cascade.stage2MatchedRefId,
+      };
 
-      if (cascade.verdict === "block") {
+      // §3.4 availability policy, wired for the first time (Phase 3): Stage 2 is the
+      // first stage that can genuinely fail to load. `fail_closed` keys must not
+      // silently downgrade to Stage-1-only protection when that happens - `fail_open`
+      // keys already get that downgrade for free via runCascade's `stage2: null` path.
+      if (!cascade.stage2Ran && stage2 === null && keyConfig.availabilityMode === "fail_closed" && cascadeVerdict === "allow") {
+        cascadeVerdict = "block";
+        cascadeSignals.blockedByAvailabilityPolicy = true;
+      }
+
+      if (cascadeVerdict === "block") {
         const tsOut = new Date();
         reply.code(400).send({
           error: { message: "Request blocked by Kavach security gateway.", type: "kavach_blocked" },
@@ -96,11 +121,14 @@ export function buildServer(): FastifyInstance {
             upstreamLatencyMs: 0,
             totalLatencyMs: performance.now() - start,
             requestBodyText: rawBody?.toString("utf-8") ?? "",
-            responseBodyText: "[blocked by Kavach Stage 1]",
+            responseBodyText: cascadeSignals.blockedByAvailabilityPolicy
+              ? "[blocked by Kavach availability policy: Stage 2 unavailable, fail_closed]"
+              : `[blocked by Kavach Stage ${cascadeResolvedAtStage}]`,
             verdict: cascadeVerdict,
             resolvedAtStage: cascadeResolvedAtStage,
             signals: cascadeSignals,
             stage1LatencyMs,
+            stage2LatencyMs,
           },
           req.log,
         );
@@ -131,6 +159,7 @@ export function buildServer(): FastifyInstance {
             resolvedAtStage: cascadeResolvedAtStage,
             signals: cascadeSignals,
             stage1LatencyMs,
+            stage2LatencyMs,
           },
           req.log,
         );
@@ -153,6 +182,7 @@ export function buildServer(): FastifyInstance {
         resolvedAtStage: cascadeResolvedAtStage,
         signals: cascadeSignals,
         stage1LatencyMs,
+        stage2LatencyMs,
       },
       req.log,
     );
@@ -174,9 +204,15 @@ function logRequestFireAndForget(input: LogRequestInput, log: FastifyInstance["l
 }
 
 async function main() {
-  const app = buildServer();
+  // Eager load, before listen() - cold load is ~55-60s (measured); a lazy first-request
+  // load would make that request pay the cost and look like a budget violation.
+  console.log("loading Stage 2 embedding model (~55-60s)...");
+  const stage2 = await loadStage2Runtime();
+  console.log(stage2 ? "Stage 2 ready." : "Stage 2 unavailable - falling back per key availabilityMode.");
+
+  const app = buildServer(stage2);
   await app.listen({ port: ENV.PORT, host: "0.0.0.0" });
-  app.log.info(`Kavach service (Phase 1 passthrough) listening on :${ENV.PORT}`);
+  app.log.info(`Kavach service listening on :${ENV.PORT}`);
 }
 
 // Windows note: import.meta.url is always a forward-slash file:// URL, while

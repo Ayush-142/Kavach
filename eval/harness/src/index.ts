@@ -6,3 +6,4 @@ export * from "./ablation.js";
 export * from "./fixtures/detectors.js";
 export * from "./ruleStats.js";
 export * from "./detectors/stage1.js";
+export * from "./detectors/stage2.js";

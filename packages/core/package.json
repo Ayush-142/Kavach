@@ -9,5 +9,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test dist/**/*.test.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.2.0"
   }
 }
