@@ -13,6 +13,15 @@ export interface KeyDocument {
    * request time. The live secret never touches Mongo.
    */
   upstreamKeyRef: string;
+  /**
+   * Phase 2 (plan P5): when false, the cascade is skipped entirely and the request
+   * follows the exact Phase 1 passthrough code path. Default true when the field is
+   * absent (existing Phase-1-seeded keys keep detection on) - see resolveDetectionEnabled
+   * in cascade.ts. Exists so the Phase 1 "overhead of nothing" baseline stays
+   * independently re-measurable with a real key rather than becoming an unreproducible
+   * historical number (KAVACH_ARCHITECTURE.md §9 Phase 2 acceptance criteria).
+   */
+  detectionEnabled?: boolean;
 }
 
 export type Verdict = "allow" | "flag" | "block";

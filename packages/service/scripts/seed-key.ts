@@ -7,6 +7,9 @@ import { keysCollection } from "../src/mongo.js";
  * printing the raw key exactly once - it is never persisted or logged in plaintext.
  *
  * Usage: npm run seed-key -- --upstreamBaseUrl=http://localhost:11434/v1 --upstreamKeyRef=OLLAMA_DUMMY_KEY
+ *   --sensitivity=strict|balanced|permissive (default balanced)
+ *   --detectionEnabled=false  (Phase 2, plan P5: seed a pure-passthrough key so the
+ *     Phase 1 "overhead of nothing" baseline stays independently re-measurable)
  */
 async function main() {
   const args = Object.fromEntries(
@@ -18,22 +21,27 @@ async function main() {
 
   const upstreamBaseUrl = args.upstreamBaseUrl ?? "http://localhost:11434/v1";
   const upstreamKeyRef = args.upstreamKeyRef ?? "OLLAMA_DUMMY_KEY";
+  const sensitivity = (args.sensitivity ?? "balanced") as "strict" | "balanced" | "permissive";
+  const detectionEnabled = args.detectionEnabled !== "false"; // default true
 
   const rawKey = `kavach_${randomBytes(24).toString("hex")}`;
   const apiKeyHash = hashApiKey(rawKey);
 
   await keysCollection().insertOne({
     apiKeyHash,
-    sensitivity: "balanced",
+    sensitivity,
     availabilityMode: "fail_open",
     outputScanning: false,
     upstreamBaseUrl,
     upstreamKeyRef,
+    detectionEnabled,
   });
 
   console.log("=== Kavach demo key seeded ===");
   console.log(`  upstreamBaseUrl: ${upstreamBaseUrl}`);
   console.log(`  upstreamKeyRef:  ${upstreamKeyRef}`);
+  console.log(`  sensitivity:     ${sensitivity}`);
+  console.log(`  detectionEnabled: ${detectionEnabled}`);
   console.log(`  apiKeyHash (stored): ${apiKeyHash}`);
   console.log(`  RAW KEY (shown once, use as 'Authorization: Bearer <this>'): ${rawKey}`);
   process.exit(0);

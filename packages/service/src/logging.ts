@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { redactPreview } from "@kavach/core";
-import { requestsCollection, type RequestLogDocument } from "./mongo.js";
+import { requestsCollection, type RequestLogDocument, type ResolvedStage, type Verdict } from "./mongo.js";
 
 export interface LogRequestInput {
   keyId: string;
@@ -10,23 +10,29 @@ export interface LogRequestInput {
   totalLatencyMs: number;
   requestBodyText: string;
   responseBodyText: string;
+  /**
+   * Phase 2: real cascade outcome. Defaults preserve Phase 1's exact passthrough
+   * behavior ("allow"/"none"/{}) for call sites that don't pass these - e.g. a key with
+   * detection disabled, or the upstream-failure path where the cascade never ran -
+   * so no schema migration was needed when this stopped being hardcoded.
+   */
+  verdict?: Verdict;
+  resolvedAtStage?: ResolvedStage;
+  signals?: Record<string, unknown>;
+  stage1LatencyMs?: number;
 }
 
-/**
- * Phase 1 has no cascade: verdict is always "allow", resolvedAtStage always "none",
- * signals always {} - these fields exist now (per KAVACH_ARCHITECTURE.md §7) so no
- * schema migration is needed once Phases 2-5 populate them for real.
- */
 export async function logRequest(input: LogRequestInput): Promise<RequestLogDocument> {
   const doc: RequestLogDocument = {
     id: randomUUID(),
     keyId: input.keyId,
     tsIn: input.tsIn,
     tsOut: input.tsOut,
-    verdict: "allow",
-    resolvedAtStage: "none",
-    signals: {},
+    verdict: input.verdict ?? "allow",
+    resolvedAtStage: input.resolvedAtStage ?? "none",
+    signals: input.signals ?? {},
     latencyMs: {
+      stage1: input.stage1LatencyMs,
       upstream: input.upstreamLatencyMs,
       total: input.totalLatencyMs,
     },

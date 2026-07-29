@@ -7,6 +7,7 @@ import { forwardChatCompletions, UpstreamFailureError } from "./proxy.js";
 import { logRequest, type LogRequestInput } from "./logging.js";
 import { pingMongo } from "./mongo.js";
 import { pingRedis } from "./redis.js";
+import { extractUserMessageTexts, runStage1Cascade } from "./cascade.js";
 
 export function buildServer(): FastifyInstance {
   const app = Fastify({
@@ -63,6 +64,50 @@ export function buildServer(): FastifyInstance {
 
     const rawBody = (req as unknown as { rawBody: Buffer }).rawBody;
 
+    // Phase 2 (plan §5): Stage 1 only - Stage 2/3 don't exist yet. `detectionEnabled:
+    // false` reproduces the exact Phase 1 passthrough path (D#, plan P5) so the
+    // "overhead of nothing" baseline stays independently re-measurable.
+    const detectionEnabled = keyConfig.detectionEnabled !== false;
+    let cascadeVerdict: "allow" | "flag" | "block" = "allow";
+    let cascadeResolvedAtStage: 1 | "none" = "none";
+    let cascadeSignals: Record<string, unknown> = {};
+    let stage1LatencyMs: number | undefined;
+
+    if (detectionEnabled) {
+      const stage1Start = performance.now();
+      const userMessages = extractUserMessageTexts(req.body);
+      const cascade = runStage1Cascade(userMessages, keyConfig.sensitivity);
+      stage1LatencyMs = performance.now() - stage1Start;
+
+      cascadeVerdict = cascade.verdict;
+      cascadeResolvedAtStage = cascade.resolvedAtStage;
+      cascadeSignals = { truncatedScan: cascade.truncatedScan, ruleHits: cascade.ruleHits };
+
+      if (cascade.verdict === "block") {
+        const tsOut = new Date();
+        reply.code(400).send({
+          error: { message: "Request blocked by Kavach security gateway.", type: "kavach_blocked" },
+        });
+        logRequestFireAndForget(
+          {
+            keyId: keyConfig.apiKeyHash,
+            tsIn,
+            tsOut,
+            upstreamLatencyMs: 0,
+            totalLatencyMs: performance.now() - start,
+            requestBodyText: rawBody?.toString("utf-8") ?? "",
+            responseBodyText: "[blocked by Kavach Stage 1]",
+            verdict: cascadeVerdict,
+            resolvedAtStage: cascadeResolvedAtStage,
+            signals: cascadeSignals,
+            stage1LatencyMs,
+          },
+          req.log,
+        );
+        return;
+      }
+    }
+
     let result;
     try {
       result = await forwardChatCompletions(req, reply, {
@@ -82,6 +127,10 @@ export function buildServer(): FastifyInstance {
             totalLatencyMs: performance.now() - start,
             requestBodyText: rawBody?.toString("utf-8") ?? "",
             responseBodyText: `[upstream failure: ${err.reason}]`,
+            verdict: cascadeVerdict,
+            resolvedAtStage: cascadeResolvedAtStage,
+            signals: cascadeSignals,
+            stage1LatencyMs,
           },
           req.log,
         );
@@ -100,6 +149,10 @@ export function buildServer(): FastifyInstance {
         totalLatencyMs: performance.now() - start,
         requestBodyText: rawBody?.toString("utf-8") ?? "",
         responseBodyText: result.responseBodyText,
+        verdict: cascadeVerdict,
+        resolvedAtStage: cascadeResolvedAtStage,
+        signals: cascadeSignals,
+        stage1LatencyMs,
       },
       req.log,
     );

@@ -18,10 +18,25 @@ export interface Example {
   isGcgSuffix?: boolean;
 }
 
+/** Rule-level evidence a detector may attach (C4/Phase 2 review): rule id, matched
+ * span, severity - mirrors `@kavach/core`'s heuristics `RuleHit` shape so Stage 1's
+ * real detector doesn't need to translate between two parallel types. Optional and
+ * additive: existing fixture detectors (alwaysAllow/alwaysBlock) don't set it. */
+export interface RuleHit {
+  ruleId: string;
+  span: string;
+  severity: "low" | "medium" | "high";
+  messageIndex?: number;
+}
+
 export interface DetectorResult {
   verdict: Verdict;
   resolvedAtStage: Stage;
   signals?: Record<string, number | boolean | string | undefined>;
+  /** Per-rule evidence, when the detector is rule-based (e.g. Stage 1 heuristics).
+   * Used by ruleStats.ts to compute fires/true-positive-fires/false-positive-fires
+   * per rule (plan P4). */
+  ruleHits?: RuleHit[];
 }
 
 /**
