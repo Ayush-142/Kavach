@@ -93,3 +93,17 @@ export async function pingMongo(): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * Phase 7: `requests` stores full request/response bodies (redacted, but still real
+ * text) with no retention bound - unbounded disk growth on a shared, disk-constrained
+ * VM. A TTL index expires documents `REQUEST_LOG_RETENTION_DAYS` after `tsIn`;
+ * MongoDB's background TTL monitor handles the actual deletion, not application code.
+ * Safe to call on every startup - `createIndex` is idempotent when the spec matches an
+ * existing index, and Mongo lets you change `expireAfterSeconds` on an existing TTL
+ * index via `createIndex` with the same key rather than requiring a drop/recreate.
+ */
+export async function ensureRequestLogTtlIndex(): Promise<void> {
+  const expireAfterSeconds = ENV.REQUEST_LOG_RETENTION_DAYS * 24 * 60 * 60;
+  await requestsCollection().createIndex({ tsIn: 1 }, { expireAfterSeconds });
+}

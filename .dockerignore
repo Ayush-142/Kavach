@@ -1,0 +1,44 @@
+# Phase 7: build context is the repo root (docker build -f packages/service/Dockerfile .).
+# Secrets and gitignored/large data must never enter the build context, even though the
+# Dockerfile uses selective COPY (not `COPY . .`) - this is a backstop against a future
+# edit reintroducing a bulk copy.
+#
+# IMPORTANT, verified empirically (docker build against a throwaway Dockerfile that just
+# COPYs packages/service and greps for .env): a bare no-slash pattern here does NOT match
+# nested occurrences the way .gitignore's implicit **/ prefix would - `.env` alone did
+# NOT catch packages/service/.env, and by the same mechanism `dist/`/`node_modules/`
+# alone would not catch packages/core/dist, packages/service/dist, or eval/harness/dist
+# (all three exist locally). Every pattern below that needs to match at any depth uses an
+# explicit `**/` prefix - do not "simplify" these back to bare patterns.
+
+# Secrets - injected at runtime, never baked into the image
+**/.env
+**/.env.*
+**/*.token
+
+# Eval corpora / Stage 2 index - gitignored, train-derived, bind-mounted at deploy time
+# (STAGE2_INDEX_PATH), never baked into the image. Root-level only, so bare patterns are
+# correct here (eval/data and eval/splits don't recur at other depths).
+eval/data/
+eval/splits/test.manifest.jsonl
+
+# Dependencies / build output - reinstalled and rebuilt inside the image. Each workspace
+# package has its own dist/ (packages/core/dist, packages/service/dist,
+# eval/harness/dist) - a stale host-built dist/ getting copied in wouldn't break the
+# image (tsc overwrites matching outputs) but could leave orphaned .js/.d.ts files from
+# since-deleted source alongside the fresh build, so it's excluded outright, not relied
+# on to be harmlessly overwritten.
+**/node_modules/
+**/dist/
+**/build/
+**/*.tsbuildinfo
+
+# Python sidecar - not containerized this phase (Stage 3 measured, not deployed)
+packages/classifier/.venv/
+packages/classifier/models/
+**/__pycache__/
+**/*.pyc
+
+# VCS / local-only
+.git/
+BUGLOG.md

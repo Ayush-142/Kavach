@@ -10,6 +10,9 @@ import { keysCollection } from "../src/mongo.js";
  *   --sensitivity=strict|balanced|permissive (default balanced)
  *   --detectionEnabled=false  (Phase 2, plan P5: seed a pure-passthrough key so the
  *     Phase 1 "overhead of nothing" baseline stays independently re-measurable)
+ *   --availabilityMode=fail_open|fail_closed (default fail_open - Phase 7: needed to
+ *     seed a fail_closed key for the availability-policy fault-injection scenarios,
+ *     previously only reachable by hand-editing Mongo)
  */
 async function main() {
   const args = Object.fromEntries(
@@ -24,6 +27,10 @@ async function main() {
   const sensitivity = (args.sensitivity ?? "balanced") as "strict" | "balanced" | "permissive";
   const detectionEnabled = args.detectionEnabled !== "false"; // default true
   const outputScanning = args.outputScanning === "true"; // default false (D2: opt-in)
+  const availabilityMode = (args.availabilityMode ?? "fail_open") as "fail_open" | "fail_closed";
+  if (availabilityMode !== "fail_open" && availabilityMode !== "fail_closed") {
+    throw new Error(`--availabilityMode must be 'fail_open' or 'fail_closed', got '${availabilityMode}'`);
+  }
 
   const rawKey = `kavach_${randomBytes(24).toString("hex")}`;
   const apiKeyHash = hashApiKey(rawKey);
@@ -31,7 +38,7 @@ async function main() {
   await keysCollection().insertOne({
     apiKeyHash,
     sensitivity,
-    availabilityMode: "fail_open",
+    availabilityMode,
     outputScanning,
     upstreamBaseUrl,
     upstreamKeyRef,
@@ -44,6 +51,7 @@ async function main() {
   console.log(`  sensitivity:     ${sensitivity}`);
   console.log(`  detectionEnabled: ${detectionEnabled}`);
   console.log(`  outputScanning:  ${outputScanning}`);
+  console.log(`  availabilityMode: ${availabilityMode}`);
   console.log(`  apiKeyHash (stored): ${apiKeyHash}`);
   console.log(`  RAW KEY (shown once, use as 'Authorization: Bearer <this>'): ${rawKey}`);
   process.exit(0);

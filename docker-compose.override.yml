@@ -1,0 +1,20 @@
+# Phase 7: docker-compose.yml alone is the production config (Mongo auth required,
+# mongo/redis ports not published, matching the shared Azure VM's threat model). Docker
+# Compose auto-merges this override file on top of it for plain `docker compose up`, so
+# local dev/testing keeps working unchanged: no-auth Mongo, ports published to
+# localhost, matching what the test suite's ENV defaults (mongodb://localhost:27017,
+# redis://localhost:6379) already expect.
+#
+# Production deploys must NOT pick this file up - either don't copy it to the VM, or
+# deploy explicitly with `docker compose -f docker-compose.yml up -d` to bypass it.
+services:
+  mongo:
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ""
+      MONGO_INITDB_ROOT_PASSWORD: ""
+    ports:
+      - "27017:27017"
+
+  redis:
+    ports:
+      - "6379:6379"

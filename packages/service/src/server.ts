@@ -3,28 +3,48 @@ import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { OUTPUT_LEAK_SIMILARITY_CUTOFF } from "@kavach/core";
 import { ENV } from "./env.js";
-import { resolveKeyConfig, resolveUpstreamKey, UpstreamCredentialMissingError } from "./config.js";
+import { resolveKeyConfig, resolveUpstreamKey, UpstreamCredentialMissingError, ConfigLookupUnavailableError } from "./config.js";
 import { forwardChatCompletions, UpstreamFailureError } from "./proxy.js";
 import { logRequest, type LogRequestInput } from "./logging.js";
-import { pingMongo } from "./mongo.js";
+import { pingMongo, ensureRequestLogTtlIndex } from "./mongo.js";
 import { pingRedis } from "./redis.js";
 import { extractUserMessageTexts, runCascade, type Stage2Runtime } from "./cascade.js";
 import { loadStage2Runtime } from "./stage2Runtime.js";
 import { loadOutputScanRuntime, type OutputScanRuntime } from "./outputScanRuntime.js";
 import { generateCanaryToken, injectCanary, type OutputScanConfig } from "./outputScan.js";
 
+/** Mutable holder so a background load (Phase 7) can swap the runtime in after
+ * `app.listen()` without the route handler or /health closing over a stale snapshot. */
+export interface Stage2Box {
+  current: Stage2Runtime | null;
+}
+export interface OutputScanBox {
+  current: OutputScanRuntime | null;
+}
+
+export type KavachServer = FastifyInstance & { stage2Box: Stage2Box; outputScanBox: OutputScanBox };
+
 /**
  * `stage2`/`outputScanRuntime` are injected (not loaded internally) so `buildServer()`
- * stays synchronous and testable without paying the ~55-60s model cold-load cost -
- * `main()` below is the only caller that does the real eager-load-before-listen()
- * sequence (Phase 3 plan, extended Phase 5). Passing nothing (the default, `null`)
- * means that stage is unavailable - every request falls back per key `availabilityMode`
- * (§3.4), same as a genuine load failure.
+ * stays synchronous and testable without paying the ~55-60s model cold-load cost.
+ * Passing nothing (the default, `null`) means that stage is unavailable at build time -
+ * every request falls back per key `availabilityMode` (§3.4), same as a genuine load
+ * failure.
+ *
+ * Phase 7: these initial values are wrapped in `stage2Box`/`outputScanBox`, mutable
+ * holders exposed on the returned app. `main()` below calls `app.listen()` immediately
+ * (no longer blocking on the ~55-60s cold load first) and updates `.current` on each
+ * box once the background load resolves - the route handler and `/health` always read
+ * `.current`, so a request arriving mid-warmup sees exactly the same "stage2
+ * unavailable" behavior as a genuine load failure (§3.4's existing contract, not a new
+ * one). Tests that call `buildServer()` synchronously are unaffected.
  */
-export function buildServer(stage2: Stage2Runtime | null = null, outputScanRuntime: OutputScanRuntime | null = null): FastifyInstance {
+export function buildServer(stage2: Stage2Runtime | null = null, outputScanRuntime: OutputScanRuntime | null = null): KavachServer {
   const app = Fastify({
     bodyLimit: ENV.BODY_LIMIT_BYTES, // R3: deliberate limit for real LLM payloads
-  });
+  }) as unknown as KavachServer;
+  app.stage2Box = { current: stage2 };
+  app.outputScanBox = { current: outputScanRuntime };
 
   // Capture the exact raw request bytes (for byte-faithful forwarding) while still
   // parsing JSON for our own logic (stream flag, logging preview).
@@ -38,10 +58,21 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
     }
   });
 
+  // Phase 7 backstop: any error that reaches here uncaught (not one of the specific
+  // typed responses already sent inline below) gets a safe generic body instead of
+  // Fastify's default handler, which echoes err.message - that can leak internal
+  // detail (e.g. a raw Mongo driver error) to the client. Same kavach_unavailable
+  // type as the config-lookup 503 below, since both mean "an internal dependency
+  // failed", not "your request was bad" or "the LLM provider failed".
+  app.setErrorHandler((err, _req, reply) => {
+    app.log.error({ err }, "uncaught error, returning generic kavach_unavailable response");
+    reply.code(503).send({ error: { message: "service temporarily unavailable", type: "kavach_unavailable" } });
+  });
+
   app.get("/health", async (_req, reply) => {
     const [mongoOk, redisOk] = await Promise.all([pingMongo(), pingRedis()]);
-    const stage2Ok = stage2 !== null;
-    const outputScanOk = outputScanRuntime !== null;
+    const stage2Ok = app.stage2Box.current !== null;
+    const outputScanOk = app.outputScanBox.current !== null;
     if (mongoOk && redisOk) {
       return reply.code(200).send({ status: "ok", mongo: true, redis: true, stage2: stage2Ok, outputScan: outputScanOk });
     }
@@ -58,7 +89,16 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
       return reply.code(401).send({ error: { message: "missing Authorization: Bearer <key>", type: "kavach_auth_error" } });
     }
 
-    const keyConfig = await resolveKeyConfig(rawKey);
+    let keyConfig;
+    try {
+      keyConfig = await resolveKeyConfig(rawKey);
+    } catch (err) {
+      if (err instanceof ConfigLookupUnavailableError) {
+        req.log.error({ err }, "config lookup failed (Mongo unavailable)");
+        return reply.code(503).send({ error: { message: "service temporarily unavailable", type: "kavach_unavailable" } });
+      }
+      throw err;
+    }
     if (!keyConfig) {
       return reply.code(401).send({ error: { message: "invalid API key", type: "kavach_auth_error" } });
     }
@@ -88,6 +128,7 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
     let stage2LatencyMs: number | undefined;
 
     if (detectionEnabled) {
+      const stage2 = app.stage2Box.current;
       const userMessages = extractUserMessageTexts(req.body);
       const cascade = await runCascade(userMessages, keyConfig.sensitivity, stage2);
       stage1LatencyMs = cascade.stage1LatencyMs;
@@ -154,7 +195,7 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
       outputScanConfig = {
         systemPromptText,
         canaryToken,
-        runtime: outputScanRuntime,
+        runtime: app.outputScanBox.current,
         availabilityMode: keyConfig.availabilityMode,
         cutoff: OUTPUT_LEAK_SIMILARITY_CUTOFF,
       };
@@ -240,21 +281,56 @@ function logRequestFireAndForget(input: LogRequestInput, log: FastifyInstance["l
   });
 }
 
+/**
+ * Phase 7 restart-window decision (KAVACH_ARCHITECTURE.md §9, Phase 3 W2 review): the
+ * Stage 2 embedder's ~55-60s cold load used to block `app.listen()`, so every restart
+ * had a multi-minute window where the port didn't accept connections at all. That's
+ * fixed here by listening first and loading in the background - `buildServer()`'s
+ * `stage2Box`/`outputScanBox` let the route handler and `/health` pick up the loaded
+ * runtime the moment it's ready, with no new policy branch (a request during warmup
+ * looks identical to a genuine load failure - §3.4 already covers it).
+ *
+ * This does NOT eliminate the connection-refused window outright - process boot and
+ * Fastify init before `app.listen()` binds still take a real, if much shorter, amount
+ * of time. Only the ~55-60s model-load portion is removed. It also means every
+ * restart still has a real, if smaller, cost: `fail_closed` keys have every
+ * Stage-2-eligible request blocked for the full warmup duration, since §3.4's
+ * fail-closed contract treats "not loaded yet" identically to "failed to load".
+ * Accepted trade-off for a single-instance deployment - see the Phase 7 plan for why
+ * blue-green (which would remove this too) wasn't chosen.
+ */
 async function main() {
-  // Eager load, before listen() - cold load is ~55-60s (measured); a lazy first-request
-  // load would make that request pay the cost and look like a budget violation.
-  console.log("loading Stage 2 embedding model (~55-60s)...");
-  const stage2 = await loadStage2Runtime();
-  console.log(stage2 ? "Stage 2 ready." : "Stage 2 unavailable - falling back per key availabilityMode.");
-
-  // Shares Stage 2's already-loaded embedder singleton (loadEmbedder() is memoized) -
-  // near-instant here, not a second cold-load.
-  const outputScanRuntime = await loadOutputScanRuntime();
-  console.log(outputScanRuntime ? "Output scan ready." : "Output scan unavailable - falling back per key availabilityMode.");
-
-  const app = buildServer(stage2, outputScanRuntime);
+  const app = buildServer();
   await app.listen({ port: ENV.PORT, host: "0.0.0.0" });
   app.log.info(`Kavach service listening on :${ENV.PORT}`);
+
+  // Not on the startup-blocking path - index creation shouldn't gate accepting
+  // connections any more than the Stage 2 warmup below should.
+  ensureRequestLogTtlIndex().catch((err) => {
+    app.log.error({ err }, "failed to ensure request-log TTL index (non-fatal)");
+  });
+
+  const warmupStart = performance.now();
+  console.log("loading Stage 2 embedding model in the background (~55-60s)...");
+  loadStage2Runtime()
+    .then(async (stage2) => {
+      app.stage2Box.current = stage2;
+      app.log.info(
+        { ms: Math.round(performance.now() - warmupStart), ready: stage2 !== null },
+        stage2 ? "Stage 2 ready." : "Stage 2 unavailable - falling back per key availabilityMode.",
+      );
+
+      // Shares Stage 2's already-loaded embedder singleton (loadEmbedder() is
+      // memoized) - near-instant here, not a second cold-load.
+      const outputScanRuntime = await loadOutputScanRuntime();
+      app.outputScanBox.current = outputScanRuntime;
+      app.log.info(
+        outputScanRuntime ? "Output scan ready." : "Output scan unavailable - falling back per key availabilityMode.",
+      );
+    })
+    .catch((err) => {
+      app.log.error({ err }, "background Stage 2 / output scan warmup failed unexpectedly");
+    });
 }
 
 // Windows note: import.meta.url is always a forward-slash file:// URL, while

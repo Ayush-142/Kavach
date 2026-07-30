@@ -2,19 +2,23 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { loadEmbedder, type Stage2Index } from "@kavach/core";
 import type { Stage2Runtime } from "./cascade.js";
+import { ENV } from "./env.js";
 
 /**
  * Phase 3: the Stage 2 reference index lives at eval/data/stage2_index.json - built by
  * eval/harness/src/buildStage2Index.ts, train-only. Reaching from packages/service into
  * eval/data is a known, stated v1 gap (KAVACH_ARCHITECTURE.md §8): eval/data is
  * gitignored (data/SOURCES.md §7), so a real deployment needs the index file shipped as
- * part of the deployed artifact rather than assumed present at this path - not solved
- * here, Phase 7's problem.
+ * part of the deployed artifact rather than assumed present at this path.
  *
+ * Phase 7: fixed via STAGE2_INDEX_PATH (env.ts) - a deployment bind-mounts the built
+ * index file wherever it lives on the host and points this at it explicitly. Falls back
+ * to the repo-relative computed path (unchanged local-dev behavior) when unset.
  * Compiled location is dist/src/stage2Runtime.js - packages/service root is two levels
  * up (env.ts's own note), repo root is two more up from there.
  */
-const INDEX_PATH = path.resolve(import.meta.dirname, "..", "..", "..", "..", "eval", "data", "stage2_index.json");
+const DEFAULT_INDEX_PATH = path.resolve(import.meta.dirname, "..", "..", "..", "..", "eval", "data", "stage2_index.json");
+const INDEX_PATH = ENV.STAGE2_INDEX_PATH ?? DEFAULT_INDEX_PATH;
 
 let runtime: Promise<Stage2Runtime | null> | undefined;
 

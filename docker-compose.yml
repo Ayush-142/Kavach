@@ -1,17 +1,61 @@
+# Phase 7 hardening (KAVACH_ARCHITECTURE.md §9): mongo/redis no longer publish ports to
+# the host - on a shared VM hosting other services, there is no reason for anything
+# outside this compose network to reach them directly. `service` reaches both by compose
+# DNS name (mongo:27017, redis:6379); nothing else needs to. Mongo auth is also new here
+# - it ran with zero auth before. MONGO_ROOT_USERNAME/MONGO_ROOT_PASSWORD come from a
+# repo-root .env (gitignored, docker-compose reads it automatically for ${...}
+# substitution) - see the Phase 7 runbook for what must be set on the deploy host.
 services:
   mongo:
     image: mongo:7
-    ports:
-      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
     volumes:
       - mongo_data:/data/db
     mem_limit: 512m
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
     mem_limit: 256m
+    restart: unless-stopped
+
+  service:
+    build:
+      context: .
+      dockerfile: packages/service/Dockerfile
+    depends_on:
+      - mongo
+      - redis
+    environment:
+      MONGO_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongo:27017/kavach?authSource=admin
+      MONGO_DB: kavach
+      REDIS_URL: redis://redis:6379
+      PORT: "8787"
+      # Bind-mounted below, not baked into the image (Phase 7: eval/data is gitignored
+      # and reaching across the eval/ package boundary was a stated v1 gap - see
+      # stage2Runtime.ts). The file at ./deploy/stage2_index.json must be placed on the
+      # deploy host manually (Phase 7 runbook) - it's train-derived, not committed.
+      STAGE2_INDEX_PATH: /data/stage2_index.json
+    # GEMINI_API_KEY and any other upstream credentials (R1: resolved from process.env
+    # at request time, never stored in Mongo) live here - untracked on the deploy host,
+    # same convention as local dev's packages/service/.env, just not baked into the image.
+    env_file:
+      - packages/service/.env
+    volumes:
+      - ./deploy/stage2_index.json:/data/stage2_index.json:ro
+    # Only reachable from the VM itself - the shared Caddy reverse proxy (external to
+    # this compose file, already running on the VM for other services) targets
+    # localhost:8787, not a publicly published port.
+    ports:
+      - "127.0.0.1:8787:8787"
+    # PLACEHOLDER, not a measurement (Phase 7 plan §3 amendment: mem_limits must be set
+    # from measured peak RSS under load, run ON this VM, not guessed). Replace once the
+    # Phase 7 runbook's load-test step has produced a real number; do not treat this
+    # value as final.
+    mem_limit: 768m
+    restart: unless-stopped
 
 volumes:
   mongo_data:

@@ -28,4 +28,15 @@ export const ENV = {
   // D1 (Phase 1 review): per-key config cache TTL. Documented staleness tradeoff in
   // KAVACH_ARCHITECTURE.md §7 - a revoked/modified key is honored for up to this long.
   CONFIG_CACHE_TTL_MS: Number(optional("CONFIG_CACHE_TTL_MS", "60000")),
+
+  // Phase 7: the Stage 2 reference index (eval/data/stage2_index.json) is gitignored
+  // and reached via a hardcoded repo-relative path by default (stage2Runtime.ts) - that
+  // assumption breaks inside a container. Overridable so a deployment can bind-mount
+  // the built index file anywhere and point at it explicitly.
+  STAGE2_INDEX_PATH: process.env.STAGE2_INDEX_PATH,
+
+  // Phase 7: the `requests` collection stores full request/response bodies with no
+  // retention bound - unbounded disk growth on a shared VM. A TTL index (mongo.ts) is
+  // built from this at startup.
+  REQUEST_LOG_RETENTION_DAYS: Number(optional("REQUEST_LOG_RETENTION_DAYS", "14")),
 } as const;
