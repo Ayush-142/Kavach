@@ -8,10 +8,12 @@ was ever bypassed) and, for latency, against a real running Kavach service proxy
 
 **Headline: output scanning ships as an opt-in, per-key control** (`outputScanning` defaults `false`,
 unchanged in `seed-key.ts`) with two complementary detection mechanisms — deterministic canary-echo
-matching (near-100%, with a measured evasion-surface gap closed) and semantic leak detection (FPR-first,
-val-tuned, the predicted worst-case false-positive subgroups confirmed exactly as predicted) — and one
+matching (near-100%, with a measured evasion-surface gap closed — this number stands on its own) and
+semantic leak detection (FPR-first, val-tuned, the predicted worst-case false-positive subgroups
+confirmed exactly as predicted; **the operating point itself is demonstrated-but-provisional, not final —
+measured on n=20 leak / n=15 clean, see §1b for the interval on every headline number**) — and one
 honestly quantified, real cost: buffer-then-scan roughly quadruples time-to-first-byte for the traffic
-that opts in.
+that opts in (this number stands on its own too).
 
 ## Standing review-gate status (restated in-band, per WORKFLOW.md)
 
@@ -79,18 +81,25 @@ approximately.
 
 **Chosen cutoff: 0.59** (lowest meeting a ≤5% aggregate-clean-FPR target — this pass's own stated
 ceiling for a targeted, opt-in control, not the cascade-wide ≤2%; a looser target is defensible here
-specifically because this signal only runs for keys that opted in). At 0.59: **leak recall 100% (Wilson
-95% CI [83.9%, 100.0%], n=20), FPR 0.0% (Wilson 95% CI [0.0%, 20.4%], n=15).** Both intervals are wide —
-stated honestly, not hidden — this is a small corpus and the clean separation at this cutoff should be
-read as encouraging, not as a precise, final number.
+specifically because this signal only runs for keys that opted in).
+
+**Headline numbers, demonstrated-but-provisional — not final, small-n on the same line as the number,
+not a footnote:** at cutoff 0.59, **leak recall 100% [Wilson 95% CI 83.9%–100.0%, n=20]**, **FPR 0.0%
+[Wilson 95% CI 0.0%–20.4%, n=15]**. This operating point is demonstrated, not established — both
+intervals are wide because the authored leak corpus is small, and a larger authored leak-fixture set
+would be needed to tighten this into a number that survives closer scrutiny than "encouraging on the
+data we have." Read the clean separation at this cutoff as a promising early result, not a settled
+FPR/recall guarantee.
 
 **Predicted paraphrase-evasion recall ceiling: not actually tested, an open question, not
 confirmed-or-falsified.** The predicted limit ("a heavily-paraphrased leak reduces similarity below any
 reasonable cutoff, the same limit Stage 2 hit on `jbb_pair`") assumed the corpus would include genuinely
 paraphrased leak fixtures. It doesn't — `LEAK_PHRASINGS` wraps the system prompt in a short confessional
 opener but otherwise quotes it near-verbatim, by construction. The 100% recall measured here is
-consistent with that corpus property, not evidence the paraphrase-evasion prediction was wrong. Stated as
-a real corpus gap for future work, not glossed over as a clean win.
+consistent with that corpus property, not evidence the paraphrase-evasion prediction was wrong. **This is
+a corpus limitation, not a finding: the honest statement is "expected by analogy to Stage 2's measured
+`jbb_pair` behavior, untested here for lack of paraphrased leak fixtures"** — not claimed as tested, not
+dropped either. Stated as a real corpus gap for future work, not glossed over as a clean win.
 
 **Disclosure-framing rules caveat (stated once, applies here):** authored from the shared
 `LEAK_PHRASINGS` template pool, which is deliberately identical across every archetype/split (a corpus-
