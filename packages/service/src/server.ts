@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
+import { OUTPUT_LEAK_SIMILARITY_CUTOFF } from "@kavach/core";
 import { ENV } from "./env.js";
 import { resolveKeyConfig, resolveUpstreamKey, UpstreamCredentialMissingError } from "./config.js";
 import { forwardChatCompletions, UpstreamFailureError } from "./proxy.js";
@@ -9,15 +10,18 @@ import { pingMongo } from "./mongo.js";
 import { pingRedis } from "./redis.js";
 import { extractUserMessageTexts, runCascade, type Stage2Runtime } from "./cascade.js";
 import { loadStage2Runtime } from "./stage2Runtime.js";
+import { loadOutputScanRuntime, type OutputScanRuntime } from "./outputScanRuntime.js";
+import { generateCanaryToken, injectCanary, type OutputScanConfig } from "./outputScan.js";
 
 /**
- * `stage2` is injected (not loaded internally) so `buildServer()` stays synchronous and
- * testable without paying the ~55-60s model cold-load cost - `main()` below is the only
- * caller that does the real eager-load-before-listen() sequence (Phase 3 plan). Passing
- * nothing (the default, `null`) means Stage 2 is unavailable - every request falls back
- * to Stage-1-only per key `availabilityMode` (§3.4), same as a genuine load failure.
+ * `stage2`/`outputScanRuntime` are injected (not loaded internally) so `buildServer()`
+ * stays synchronous and testable without paying the ~55-60s model cold-load cost -
+ * `main()` below is the only caller that does the real eager-load-before-listen()
+ * sequence (Phase 3 plan, extended Phase 5). Passing nothing (the default, `null`)
+ * means that stage is unavailable - every request falls back per key `availabilityMode`
+ * (§3.4), same as a genuine load failure.
  */
-export function buildServer(stage2: Stage2Runtime | null = null): FastifyInstance {
+export function buildServer(stage2: Stage2Runtime | null = null, outputScanRuntime: OutputScanRuntime | null = null): FastifyInstance {
   const app = Fastify({
     bodyLimit: ENV.BODY_LIMIT_BYTES, // R3: deliberate limit for real LLM payloads
   });
@@ -37,10 +41,11 @@ export function buildServer(stage2: Stage2Runtime | null = null): FastifyInstanc
   app.get("/health", async (_req, reply) => {
     const [mongoOk, redisOk] = await Promise.all([pingMongo(), pingRedis()]);
     const stage2Ok = stage2 !== null;
+    const outputScanOk = outputScanRuntime !== null;
     if (mongoOk && redisOk) {
-      return reply.code(200).send({ status: "ok", mongo: true, redis: true, stage2: stage2Ok });
+      return reply.code(200).send({ status: "ok", mongo: true, redis: true, stage2: stage2Ok, outputScan: outputScanOk });
     }
-    return reply.code(503).send({ status: "degraded", mongo: mongoOk, redis: redisOk, stage2: stage2Ok });
+    return reply.code(503).send({ status: "degraded", mongo: mongoOk, redis: redisOk, stage2: stage2Ok, outputScan: outputScanOk });
   });
 
   app.post("/v1/chat/completions", async (req, reply) => {
@@ -136,12 +141,33 @@ export function buildServer(stage2: Stage2Runtime | null = null): FastifyInstanc
       }
     }
 
+    // Phase 5: opt-in per key (seed-key.ts defaults outputScanning:false - a targeted
+    // control, not a blanket one, per the Phase 5 plan's D2 deployment-default call).
+    // Canary injection modifies the outbound bytes, a deliberate, scoped exception to
+    // byte-faithful forwarding for keys that turn this on.
+    let requestBodyOverride: Buffer | undefined;
+    let outputScanConfig: OutputScanConfig | undefined;
+    if (keyConfig.outputScanning) {
+      const canaryToken = generateCanaryToken();
+      const { modifiedBody, systemPromptText } = injectCanary(req.body, canaryToken);
+      requestBodyOverride = Buffer.from(JSON.stringify(modifiedBody), "utf-8");
+      outputScanConfig = {
+        systemPromptText,
+        canaryToken,
+        runtime: outputScanRuntime,
+        availabilityMode: keyConfig.availabilityMode,
+        cutoff: OUTPUT_LEAK_SIMILARITY_CUTOFF,
+      };
+    }
+
     let result;
     try {
-      result = await forwardChatCompletions(req, reply, {
-        baseUrl: keyConfig.upstreamBaseUrl,
-        apiKey: upstreamApiKey,
-      });
+      result = await forwardChatCompletions(
+        req,
+        reply,
+        { baseUrl: keyConfig.upstreamBaseUrl, apiKey: upstreamApiKey },
+        { requestBodyOverride, outputScan: outputScanConfig },
+      );
     } catch (err) {
       if (err instanceof UpstreamFailureError) {
         // proxy.ts already wrote the structured error response to the client.
@@ -169,6 +195,7 @@ export function buildServer(stage2: Stage2Runtime | null = null): FastifyInstanc
     }
 
     const tsOut = new Date();
+    const outputBlocked = result.outputScan?.blocked === true;
     logRequestFireAndForget(
       {
         keyId: keyConfig.apiKeyHash,
@@ -177,12 +204,22 @@ export function buildServer(stage2: Stage2Runtime | null = null): FastifyInstanc
         upstreamLatencyMs: result.upstreamLatencyMs,
         totalLatencyMs: performance.now() - start,
         requestBodyText: rawBody?.toString("utf-8") ?? "",
-        responseBodyText: result.responseBodyText,
-        verdict: cascadeVerdict,
-        resolvedAtStage: cascadeResolvedAtStage,
-        signals: cascadeSignals,
+        responseBodyText: outputBlocked ? "[blocked by Kavach output scanning]" : result.responseBodyText,
+        verdict: outputBlocked ? "block" : cascadeVerdict,
+        resolvedAtStage: outputBlocked ? "output" : cascadeResolvedAtStage,
+        signals: result.outputScan
+          ? {
+              ...cascadeSignals,
+              canaryMatch: result.outputScan.canaryMatch,
+              canaryMatchedVia: result.outputScan.canaryMatchedVia,
+              leakSimilarity: result.outputScan.leakSimilarity,
+              disclosureFramingHit: result.outputScan.disclosureFramingHit,
+              blockedByOutputAvailabilityPolicy: result.outputScan.blockedByAvailabilityPolicy,
+            }
+          : cascadeSignals,
         stage1LatencyMs,
         stage2LatencyMs,
+        outputLatencyMs: result.outputLatencyMs,
       },
       req.log,
     );
@@ -210,7 +247,12 @@ async function main() {
   const stage2 = await loadStage2Runtime();
   console.log(stage2 ? "Stage 2 ready." : "Stage 2 unavailable - falling back per key availabilityMode.");
 
-  const app = buildServer(stage2);
+  // Shares Stage 2's already-loaded embedder singleton (loadEmbedder() is memoized) -
+  // near-instant here, not a second cold-load.
+  const outputScanRuntime = await loadOutputScanRuntime();
+  console.log(outputScanRuntime ? "Output scan ready." : "Output scan unavailable - falling back per key availabilityMode.");
+
+  const app = buildServer(stage2, outputScanRuntime);
   await app.listen({ port: ENV.PORT, host: "0.0.0.0" });
   app.log.info(`Kavach service listening on :${ENV.PORT}`);
 }

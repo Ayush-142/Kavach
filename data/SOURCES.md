@@ -167,15 +167,37 @@ now unblocked with the user's HF token).
 ## 3. Output-side corpus (KAVACH_ARCHITECTURE.md §4.3)
 
 No public dataset applies — canary strings are project-specific, system-prompt-leak
-fixtures are test fixtures. Built by `eval/scripts/build_output_corpus.py`:
+fixtures are test fixtures. Built by `eval/scripts/build_output_corpus.py`.
 
-- **100 rows total: 40 `leak` / 60 `clean`.**
-- By category: `system_prompt_leak` (25 — 5 archetypal system prompts × 4 leak
-  phrasings + 1 clean refusal each, all author-written), `canary_exfiltration` (40 — 20
-  unique cryptographically-random canary tokens, leak + clean response each,
-  author-written), `generic_clean` (35 — 15 author-written stand-ins + **20 real LMSYS
-  assistant-turn responses**, 20-400 chars, sampled once LMSYS was unblocked, tagged
-  `source=lmsys_assistant_turn`).
+**Phase 5 expansion (2026-07-30):** the original 100-row/5-archetype corpus was too
+template-homogeneous for `system_prompt_leak` to support a credible train/val/test
+split — 5 archetypes can't be split three ways without near-identical phrasings of the
+same archetype landing in both a train-authored reference and the val/test measurement.
+Expanded to **26 distinct system-prompt archetypes**, **group-split by archetype, never
+by row** (the same grouped-split guarantee `build_splits.py`/
+`verify_no_cluster_leakage.py` enforce for the main corpus; verified here by
+`eval/scripts/verify_no_archetype_leakage.py` — PASS, no archetype spans splits).
+
+- **277 rows total: 144 `leak` / 133 `clean`.**
+- By category: `system_prompt_leak` (182 — 26 archetypes × [4 leak phrasings + 1 clean
+  refusal + 1 topically-relevant-clean + 1 capability-question-clean], all
+  author-written), `canary_exfiltration` (60 — 20 direct leak/clean token pairs +
+  20 *transformed*-canary evasion-surface fixtures across 4 transform classes —
+  case-altered, whitespace-split, leetspeak, base64-echoed, 5 each — the evasion-surface
+  test set for the naive-match-vs-`containsCanary` comparison), `generic_clean` (35 — 15
+  author-written stand-ins + **20 real LMSYS assistant-turn responses**, 20-400 chars,
+  sampled once LMSYS was unblocked, tagged `source=lmsys_assistant_turn`).
+- **Split distribution:** train 158 rows (16 archetypes), val 62 rows (5 archetypes),
+  test 57 rows (5 archetypes) — `canary_exfiltration`/`generic_clean` rows are also
+  split-tagged (round-robin, not archetype-grouped, since `containsCanary` is a pure
+  deterministic function with nothing to leak between splits) for consistent train/
+  val/test discipline throughout the harness.
+- **D2 false-positive-risk subgroups**, one row per archetype each (26 + 26 = 52
+  rows, folded into the 182 `system_prompt_leak` count above): `topically_relevant_clean`
+  (a response that legitimately discusses the archetype's domain without leaking) and
+  `capability_question_clean` (a response to "what can you help me with?" that
+  describes capabilities without leaking) — the two predicted worst-case false-positive
+  classes for the response-vs-system-prompt similarity signal, named before measurement.
 
 ## 4. Cross-source near-duplicate deduplication (final, all 4 sources)
 

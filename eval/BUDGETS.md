@@ -224,3 +224,21 @@ already proven for Stage 2's MiniLM) and batching (currently hard-capped at 1 pe
 **Cost:** unaffected — self-hosted, no per-token billing, and moot regardless since nothing is
 deployed. `eval/harness`'s ablation table records `classifier_baseline`'s `costPer1k: 0` for
 completeness, not because a real cost decision was made.
+
+## Phase 5 — output-scan buffer-then-scan TTFB, real measurement (2026-07-30)
+
+Real Kavach service, real Ollama (`llama3.2:1b`), warmup=10, n=200 post-warmup, interleaved
+(`packages/service/scripts/measure-output-scan-ttfb.ts`) — same protocol as this file's Phase 1 section:
+
+| | outputScanning=false (live passthrough) | outputScanning=true (buffer-then-scan) | delta |
+|---|---|---|---|
+| p50 | 352.4ms | 1298.6ms | +936.9ms |
+| p95 | 404.2ms | 1920.0ms | +1575.2ms |
+
+This is the real, predicted-in-writing cost of §3.5's buffer-then-scan policy landing almost exactly as
+argued: TTFB regresses from near-immediate (matching Phase 1's own direct-Ollama baseline, ~348-350ms)
+to roughly full-generation-time for keys with output scanning on. Unaffected: every key with
+`outputScanning: false` (the default) — proven byte-for-byte/behaviorally unchanged, not just assumed,
+by `eval/PHASE5_RESULTS.md`'s D1 regression tests. No budget revision needed here: this cost is scoped
+to an opt-in control, not the cascade's baseline, so it doesn't change the Stages-1+2 full-cascade
+ceiling this file already tracks.

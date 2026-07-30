@@ -12,6 +12,7 @@
     "seed-key": "npm run build && node dist/scripts/seed-key.js",
     "capture-fixture": "npm run build && node dist/scripts/capture-fixture.js",
     "measure-latency": "npm run build && node dist/scripts/measure-latency.js",
+    "measure-output-scan-ttfb": "npm run build && node dist/scripts/measure-output-scan-ttfb.js",
     "demo": "npm run build && node dist/scripts/demo.js"
   },
   "dependencies": {

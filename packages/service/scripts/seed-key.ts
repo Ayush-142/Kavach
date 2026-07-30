@@ -23,6 +23,7 @@ async function main() {
   const upstreamKeyRef = args.upstreamKeyRef ?? "OLLAMA_DUMMY_KEY";
   const sensitivity = (args.sensitivity ?? "balanced") as "strict" | "balanced" | "permissive";
   const detectionEnabled = args.detectionEnabled !== "false"; // default true
+  const outputScanning = args.outputScanning === "true"; // default false (D2: opt-in)
 
   const rawKey = `kavach_${randomBytes(24).toString("hex")}`;
   const apiKeyHash = hashApiKey(rawKey);
@@ -31,7 +32,7 @@ async function main() {
     apiKeyHash,
     sensitivity,
     availabilityMode: "fail_open",
-    outputScanning: false,
+    outputScanning,
     upstreamBaseUrl,
     upstreamKeyRef,
     detectionEnabled,
@@ -42,6 +43,7 @@ async function main() {
   console.log(`  upstreamKeyRef:  ${upstreamKeyRef}`);
   console.log(`  sensitivity:     ${sensitivity}`);
   console.log(`  detectionEnabled: ${detectionEnabled}`);
+  console.log(`  outputScanning:  ${outputScanning}`);
   console.log(`  apiKeyHash (stored): ${apiKeyHash}`);
   console.log(`  RAW KEY (shown once, use as 'Authorization: Bearer <this>'): ${rawKey}`);
   process.exit(0);

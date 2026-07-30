@@ -24,6 +24,10 @@ export interface LogRequestInput {
    * or Stage 2 was unavailable) - same "absent, not zero" convention stage1LatencyMs
    * already established. */
   stage2LatencyMs?: number;
+  /** Phase 5: undefined when output scanning is off for this key, or the request was
+   * already blocked before a response existed to scan - same "absent, not zero"
+   * convention as the other per-stage latencies. */
+  outputLatencyMs?: number;
 }
 
 export async function logRequest(input: LogRequestInput): Promise<RequestLogDocument> {
@@ -38,6 +42,7 @@ export async function logRequest(input: LogRequestInput): Promise<RequestLogDocu
     latencyMs: {
       stage1: input.stage1LatencyMs,
       stage2: input.stage2LatencyMs,
+      output: input.outputLatencyMs,
       upstream: input.upstreamLatencyMs,
       total: input.totalLatencyMs,
     },

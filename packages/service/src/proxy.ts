@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { ENV } from "./env.js";
+import { extractResponseText, scanOutput, type OutputScanConfig, type OutputScanResult } from "./outputScan.js";
 
 export interface UpstreamTarget {
   baseUrl: string; // e.g. "https://api.openai.com/v1" or "http://localhost:11434/v1"
@@ -17,6 +18,8 @@ export class UpstreamFailureError extends Error {
 export interface ForwardResult {
   responseBodyText: string; // decoded text, for redaction/logging only - never sent as-is
   upstreamLatencyMs: number;
+  outputScan?: OutputScanResult;
+  outputLatencyMs?: number;
 }
 
 function structuredErrorBody(reason: FailureReason): string {
@@ -27,6 +30,10 @@ function structuredErrorBody(reason: FailureReason): string {
     connection_error: "Could not reach upstream.",
   };
   return JSON.stringify({ error: { message: messages[reason], type: `kavach_${reason}` } });
+}
+
+function outputBlockedBody(): string {
+  return JSON.stringify({ error: { message: "Response blocked by Kavach output scanning.", type: "kavach_output_blocked" } });
 }
 
 /**
@@ -40,16 +47,22 @@ function structuredErrorBody(reason: FailureReason): string {
  * reasonable, bounded cost, unlike the streaming case below.
  *
  * Streaming: true incremental passthrough (never buffered), since that's the entire
- * point of streaming. An idle-timeout mid-stream cannot un-send the already-committed
- * 200 status, so failure there is signaled via an embedded SSE error event followed by
- * `[DONE]`, not a changed HTTP status - documented as a v1 tradeoff.
+ * point of streaming - **when `outputScan` is not provided**. An idle-timeout
+ * mid-stream cannot un-send the already-committed 200 status, so failure there is
+ * signaled via an embedded SSE error event followed by `[DONE]`, not a changed HTTP
+ * status - documented as a v1 tradeoff.
+ *
+ * Phase 5: when `outputScan` IS provided (key has `outputScanning: true`), streaming
+ * switches to buffer-then-scan (KAVACH_ARCHITECTURE.md §3.5) - real behavioral change,
+ * scoped to that key only. See `forwardStreamingBuffered` below.
  */
 export async function forwardChatCompletions(
   req: FastifyRequest,
   reply: FastifyReply,
   target: UpstreamTarget,
+  opts?: { requestBodyOverride?: Buffer; outputScan?: OutputScanConfig },
 ): Promise<ForwardResult> {
-  const rawBody = (req as unknown as { rawBody: Buffer }).rawBody;
+  const rawBody = opts?.requestBodyOverride ?? (req as unknown as { rawBody: Buffer }).rawBody;
   const parsedBody = req.body as { stream?: boolean } | undefined;
   const isStreaming = parsedBody?.stream === true;
   const url = `${target.baseUrl.replace(/\/$/, "")}/chat/completions`;
@@ -89,9 +102,12 @@ export async function forwardChatCompletions(
   }
 
   if (isStreaming) {
+    if (opts?.outputScan) {
+      return forwardStreamingBuffered(upstreamResponse, reply, start, opts.outputScan);
+    }
     return forwardStreaming(upstreamResponse, reply, start);
   }
-  return forwardBuffered(upstreamResponse, reply, start);
+  return forwardBuffered(upstreamResponse, reply, start, opts?.outputScan);
 }
 
 async function forwardStreaming(
@@ -142,10 +158,86 @@ async function forwardStreaming(
   return { responseBodyText: accumulatedText, upstreamLatencyMs: performance.now() - start };
 }
 
+/**
+ * Phase 5 buffer-then-scan streaming mode (§3.5, §2 of the Phase 5 plan). Never writes
+ * to `reply.raw` until the full response is assembled and scanned - this is what
+ * guarantees, by construction, that a canary spanning a chunk boundary is caught before
+ * any byte reaches the client (D1). N1: the idle-timeout machinery is identical to
+ * `forwardStreaming`'s - accumulating instead of writing does not exempt this path from
+ * the same stall protection; a naive accumulate-forever loop would be the regression.
+ */
+async function forwardStreamingBuffered(
+  upstreamResponse: Response,
+  reply: FastifyReply,
+  start: number,
+  outputScan: OutputScanConfig,
+): Promise<ForwardResult> {
+  const decoder = new TextDecoder();
+  let accumulatedText = "";
+  const rawChunks: Buffer[] = [];
+  const reader = upstreamResponse.body!.getReader();
+
+  let idleTimer: NodeJS.Timeout;
+  let failure: FailureReason | null = null;
+  const resetIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      failure = "idle_timeout";
+      reader.cancel().catch(() => {});
+    }, ENV.UPSTREAM_STREAM_IDLE_TIMEOUT_MS);
+  };
+  resetIdle();
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      resetIdle();
+      rawChunks.push(Buffer.from(value));
+      accumulatedText += decoder.decode(value, { stream: true });
+    }
+  } catch {
+    failure = failure ?? "connection_error";
+  } finally {
+    clearTimeout(idleTimer!);
+  }
+
+  reply.raw.statusCode = upstreamResponse.status;
+  const contentType = upstreamResponse.headers.get("content-type");
+  if (contentType) reply.raw.setHeader("content-type", contentType);
+  reply.raw.flushHeaders?.();
+
+  if (failure) {
+    // Same idle/connection-failure path as live streaming (N1) - nothing was written
+    // yet, but the SSE-error-then-[DONE] shape is kept identical for client parsers
+    // that only understand that framing on this content-type.
+    reply.raw.write(`data: ${structuredErrorBody(failure)}\n\n`);
+    reply.raw.write("data: [DONE]\n\n");
+    reply.raw.end();
+    return { responseBodyText: accumulatedText, upstreamLatencyMs: performance.now() - start };
+  }
+
+  const outputStart = performance.now();
+  const responseText = extractResponseText(accumulatedText, true);
+  const scanResult = await scanOutput(responseText, outputScan);
+  const outputLatencyMs = performance.now() - outputStart;
+
+  if (scanResult.blocked) {
+    reply.raw.write(`data: ${outputBlockedBody()}\n\n`);
+    reply.raw.write("data: [DONE]\n\n");
+  } else {
+    reply.raw.write(Buffer.concat(rawChunks));
+  }
+  reply.raw.end();
+
+  return { responseBodyText: accumulatedText, upstreamLatencyMs: performance.now() - start, outputScan: scanResult, outputLatencyMs };
+}
+
 async function forwardBuffered(
   upstreamResponse: Response,
   reply: FastifyReply,
   start: number,
+  outputScan?: OutputScanConfig,
 ): Promise<ForwardResult> {
   const totalController = new AbortController();
   const totalTimer = setTimeout(() => {
@@ -183,11 +275,29 @@ async function forwardBuffered(
   }
 
   const bodyBuffer = Buffer.concat(chunks);
-  reply.raw.statusCode = upstreamResponse.status;
-  const contentType = upstreamResponse.headers.get("content-type");
-  if (contentType) reply.raw.setHeader("content-type", contentType);
-  reply.raw.setHeader("content-length", String(bodyBuffer.length));
-  reply.raw.end(bodyBuffer);
+  const responseBodyText = bodyBuffer.toString("utf-8");
 
-  return { responseBodyText: bodyBuffer.toString("utf-8"), upstreamLatencyMs: performance.now() - start };
+  let scanResult: OutputScanResult | undefined;
+  let outputLatencyMs: number | undefined;
+  let outBuffer = bodyBuffer;
+  let statusCode = upstreamResponse.status;
+
+  if (outputScan) {
+    const outputStart = performance.now();
+    const responseText = extractResponseText(responseBodyText, false);
+    scanResult = await scanOutput(responseText, outputScan);
+    outputLatencyMs = performance.now() - outputStart;
+    if (scanResult.blocked) {
+      outBuffer = Buffer.from(outputBlockedBody(), "utf-8");
+      statusCode = 400;
+    }
+  }
+
+  reply.raw.statusCode = statusCode;
+  const contentType = scanResult?.blocked ? "application/json" : upstreamResponse.headers.get("content-type");
+  if (contentType) reply.raw.setHeader("content-type", contentType);
+  reply.raw.setHeader("content-length", String(outBuffer.length));
+  reply.raw.end(outBuffer);
+
+  return { responseBodyText, upstreamLatencyMs: performance.now() - start, outputScan: scanResult, outputLatencyMs };
 }
