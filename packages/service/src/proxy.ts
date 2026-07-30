@@ -15,11 +15,70 @@ export class UpstreamFailureError extends Error {
   }
 }
 
+export interface UsageInfo {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+}
+
 export interface ForwardResult {
   responseBodyText: string; // decoded text, for redaction/logging only - never sent as-is
   upstreamLatencyMs: number;
   outputScan?: OutputScanResult;
   outputLatencyMs?: number;
+  usage?: UsageInfo;
+}
+
+function normalizeUsage(raw: unknown): UsageInfo | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const u = raw as Record<string, unknown>;
+  const promptTokens = typeof u.prompt_tokens === "number" ? u.prompt_tokens : undefined;
+  const completionTokens = typeof u.completion_tokens === "number" ? u.completion_tokens : undefined;
+  const totalTokens =
+    typeof u.total_tokens === "number"
+      ? u.total_tokens
+      : promptTokens !== undefined && completionTokens !== undefined
+        ? promptTokens + completionTokens
+        : undefined;
+  if (promptTokens === undefined && completionTokens === undefined && totalTokens === undefined) return undefined;
+  return { promptTokens, completionTokens, totalTokens };
+}
+
+/**
+ * Phase 6: parses token usage out of the already-decoded upstream response text - no
+ * extra request/parse cost, since responseBodyText is already produced for
+ * redaction/logging regardless. Never fabricates a number: returns undefined when usage
+ * is genuinely absent rather than guessing.
+ *
+ * Streaming responses only include `usage` in the final SSE data chunk, and only when
+ * the client's own request opted in via `stream_options.include_usage` - Kavach does not
+ * inject that opt-in on the client's behalf (a real behavioral change to every streaming
+ * request, not just output-scanning keys), so streaming usage capture is honestly
+ * best-effort/absent unless the client already asked for it.
+ */
+export function extractUsage(responseText: string, isStreaming: boolean): UsageInfo | undefined {
+  if (!isStreaming) {
+    try {
+      return normalizeUsage((JSON.parse(responseText) as { usage?: unknown }).usage);
+    } catch {
+      return undefined; // malformed/non-JSON body -> absent, not fabricated
+    }
+  }
+
+  const events = responseText.split("\n\n");
+  for (let i = events.length - 1; i >= 0; i--) {
+    const line = events[i].trim();
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (payload === "[DONE]" || payload === "") continue;
+    try {
+      const usage = normalizeUsage((JSON.parse(payload) as { usage?: unknown }).usage);
+      if (usage) return usage;
+    } catch {
+      // not JSON, skip
+    }
+  }
+  return undefined;
 }
 
 function structuredErrorBody(reason: FailureReason): string {
@@ -155,7 +214,11 @@ async function forwardStreaming(
   }
   reply.raw.end();
 
-  return { responseBodyText: accumulatedText, upstreamLatencyMs: performance.now() - start };
+  return {
+    responseBodyText: accumulatedText,
+    upstreamLatencyMs: performance.now() - start,
+    usage: extractUsage(accumulatedText, true),
+  };
 }
 
 /**
@@ -230,7 +293,16 @@ async function forwardStreamingBuffered(
   }
   reply.raw.end();
 
-  return { responseBodyText: accumulatedText, upstreamLatencyMs: performance.now() - start, outputScan: scanResult, outputLatencyMs };
+  return {
+    responseBodyText: accumulatedText,
+    upstreamLatencyMs: performance.now() - start,
+    outputScan: scanResult,
+    outputLatencyMs,
+    // Pre-block-override text (accumulatedText, not the possibly-swapped outbound
+    // bytes) - the LLM really did generate this many tokens even if output scanning
+    // replaced what the client received.
+    usage: extractUsage(accumulatedText, true),
+  };
 }
 
 async function forwardBuffered(
@@ -299,5 +371,13 @@ async function forwardBuffered(
   reply.raw.setHeader("content-length", String(outBuffer.length));
   reply.raw.end(outBuffer);
 
-  return { responseBodyText, upstreamLatencyMs: performance.now() - start, outputScan: scanResult, outputLatencyMs };
+  return {
+    responseBodyText,
+    upstreamLatencyMs: performance.now() - start,
+    outputScan: scanResult,
+    outputLatencyMs,
+    // Pre-block-override text (responseBodyText, not outBuffer) - see the streaming
+    // variant's comment above for why this is deliberate.
+    usage: extractUsage(responseBodyText, false),
+  };
 }

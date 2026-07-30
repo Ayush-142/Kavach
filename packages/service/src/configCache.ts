@@ -41,6 +41,14 @@ export class TtlCache<T> {
     this.store.set(key, { value, expiresAt: Date.now() + this.ttlMs });
   }
 
+  /** Phase 6: single-entry invalidation for the admin PATCH route - lets a key edit take
+   * effect immediately instead of waiting out the TTL (KAVACH_ARCHITECTURE.md §7's
+   * explicit ask). Deliberately narrower than clear() below: an admin edit to one key
+   * should not evict every other key's still-valid cache entry. */
+  delete(key: string): void {
+    this.store.delete(key);
+  }
+
   /** Test/ops hook - not used on the request hot path. */
   clear(): void {
     this.store.clear();

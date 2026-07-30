@@ -57,6 +57,17 @@ export async function resolveKeyConfig(rawKey: string): Promise<KeyDocument | nu
 }
 
 /**
+ * Phase 6: called by the admin PATCH route immediately after a key's config is updated
+ * in Mongo, so the edit takes effect on the very next request instead of waiting out
+ * CONFIG_CACHE_TTL_MS. apiKeyHash is already the exact cache key resolveKeyConfig uses
+ * internally, and the admin route only ever has the hash (the raw key is never
+ * persisted past seed-time) - no re-hashing needed.
+ */
+export function invalidateKeyConfig(apiKeyHash: string): void {
+  configCache.delete(apiKeyHash);
+}
+
+/**
  * R1: resolves the actual upstream credential from the environment at request time -
  * never from Mongo. Throws (not a silent fallback) if the referenced env var is unset,
  * per the explicit "no fallback" decision.

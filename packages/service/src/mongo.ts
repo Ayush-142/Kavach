@@ -22,10 +22,19 @@ export interface KeyDocument {
    * historical number (KAVACH_ARCHITECTURE.md §9 Phase 2 acceptance criteria).
    */
   detectionEnabled?: boolean;
+  /** Phase 6: human-readable name for the dashboard - apiKeyHash alone is poor UX for a
+   * key list. Optional, backward-compatible with pre-Phase-6-seeded keys. */
+  label?: string;
 }
 
 export type Verdict = "allow" | "flag" | "block";
 export type ResolvedStage = 1 | 2 | 3 | "output" | "none";
+
+export interface UsageInfo {
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+}
 
 export interface RequestLogDocument {
   id: string;
@@ -47,6 +56,17 @@ export interface RequestLogDocument {
     request: string;
     response: string;
   };
+  /** Phase 6: parsed from the upstream response's `usage` field when present (never
+   * fabricated - absent when the upstream didn't include it, e.g. most streaming
+   * responses without `stream_options.include_usage`). */
+  usage?: UsageInfo;
+  /** Phase 6: the key's upstream at request time - denormalized onto the doc (same
+   * pattern as verdict/resolvedAtStage) so cost aggregation is a pure $sum, no $lookup. */
+  upstreamBaseUrl?: string;
+  /** Phase 6: usage.totalTokens * the configured $/1M rate for upstreamBaseUrl. Absent
+   * (never 0) when usage or a configured rate is unavailable - an estimate, not billed
+   * truth, computed under whatever rate table was configured at write time. */
+  estimatedCostUsd?: number;
 }
 
 let client: MongoClient | undefined;
@@ -94,16 +114,64 @@ export async function pingMongo(): Promise<boolean> {
   }
 }
 
+// Phase 6: flagged requests are the review queue's entire reason to exist, so they must
+// survive past REQUEST_LOG_RETENTION_DAYS - a partial TTL index excludes them. Mongo's
+// partialFilterExpression only supports equality/$eq/$exists/$gt(e)/$lt(e)/$type/$and/
+// $or/$in - not $ne - so the predicate is expressed as the positive set of verdicts that
+// ARE eligible for expiry, not "not flag".
+const REQUEST_LOG_TTL_PARTIAL_FILTER = { verdict: { $in: ["allow", "block"] } } as const;
+
 /**
  * Phase 7: `requests` stores full request/response bodies (redacted, but still real
  * text) with no retention bound - unbounded disk growth on a shared, disk-constrained
  * VM. A TTL index expires documents `REQUEST_LOG_RETENTION_DAYS` after `tsIn`;
  * MongoDB's background TTL monitor handles the actual deletion, not application code.
- * Safe to call on every startup - `createIndex` is idempotent when the spec matches an
- * existing index, and Mongo lets you change `expireAfterSeconds` on an existing TTL
- * index via `createIndex` with the same key rather than requiring a drop/recreate.
+ *
+ * Phase 6: the index is partial (see REQUEST_LOG_TTL_PARTIAL_FILTER above), which means
+ * `createIndex` is no longer safely idempotent across a definition change the way a
+ * plain TTL index is - Mongo throws IndexOptionsConflict (error 85) if the same key spec
+ * already exists with different options (expireAfterSeconds OR partialFilterExpression).
+ * So this drops and recreates the index whenever the existing definition doesn't match,
+ * rather than relying on createIndex to update it in place.
  */
 export async function ensureRequestLogTtlIndex(): Promise<void> {
   const expireAfterSeconds = ENV.REQUEST_LOG_RETENTION_DAYS * 24 * 60 * 60;
-  await requestsCollection().createIndex({ tsIn: 1 }, { expireAfterSeconds });
+  const coll = requestsCollection();
+
+  const indexes = await coll.indexes();
+  const current = indexes.find((i) => i.key && Object.keys(i.key).length === 1 && i.key.tsIn === 1);
+
+  const matches =
+    current !== undefined &&
+    current.expireAfterSeconds === expireAfterSeconds &&
+    JSON.stringify(current.partialFilterExpression ?? null) === JSON.stringify(REQUEST_LOG_TTL_PARTIAL_FILTER);
+  if (matches) return;
+
+  // current.name is typed optional by the driver, but every index returned from a real
+  // .indexes() call has one - dropIndex only accepts a name string, not a key spec.
+  if (current?.name) await coll.dropIndex(current.name);
+  await coll.createIndex({ tsIn: 1 }, { expireAfterSeconds, partialFilterExpression: REQUEST_LOG_TTL_PARTIAL_FILTER });
+}
+
+/**
+ * Phase 6: review queue (`verdict:"flag"`, sorted by recency) and per-key stats
+ * (`keyId` + `tsIn` range, then grouped/aggregated) are new query shapes that the
+ * existing single-field `tsIn` TTL index doesn't serve well. Separate from the TTL
+ * index deliberately - Mongo requires TTL indexes to be single-field, so these can't be
+ * folded into it regardless.
+ */
+export async function ensureRequestIndexes(): Promise<void> {
+  const coll = requestsCollection();
+  await coll.createIndex({ verdict: 1, tsIn: -1 });
+  await coll.createIndex({ keyId: 1, tsIn: -1 });
+}
+
+/**
+ * Phase 6: `apiKeyHash` had no index at all before the admin API made it an
+ * interactively-hit route parameter (GET/PATCH /admin/keys/:keyId) - closes a
+ * pre-existing gap (full collection scan on every proxy request's cache-miss lookup,
+ * and no guarantee against two key documents silently sharing a hash).
+ */
+export async function ensureKeysIndexes(): Promise<void> {
+  await keysCollection().createIndex({ apiKeyHash: 1 }, { unique: true });
 }

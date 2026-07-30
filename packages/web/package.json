@@ -2,9 +2,23 @@
   "name": "@kavach/web",
   "private": true,
   "version": "0.0.0",
-  "description": "Next.js dashboard + review UI. Not implemented in Phase 0.",
+  "description": "Next.js dashboard + review UI (KAVACH_ARCHITECTURE.md §9 Phase 6): per-key stats, flagged-request review queue, live per-key config editing, talking to the gateway's /admin/* API.",
+  "type": "module",
   "scripts": {
-    "build": "echo \"no implementation yet (Phase 0)\"",
-    "test": "echo \"no implementation yet (Phase 0)\""
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "test": "echo \"no automated tests - single-operator manual-demo scope (KAVACH_ARCHITECTURE.md Phase 6 plan)\""
+  },
+  "dependencies": {
+    "next": "^15.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "swr": "^2.2.5"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.9.3"
   }
 }

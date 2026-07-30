@@ -39,4 +39,27 @@ export const ENV = {
   // retention bound - unbounded disk growth on a shared VM. A TTL index (mongo.ts) is
   // built from this at startup.
   REQUEST_LOG_RETENTION_DAYS: Number(optional("REQUEST_LOG_RETENTION_DAYS", "14")),
+
+  // Phase 6: shared secret for /admin/* routes, deliberately separate from per-key auth
+  // (keysCollection/hashApiKey) - a leaked per-key API key must never grant admin access,
+  // and vice versa. No fallback: unset means the admin API is disabled (401/503), never
+  // "open with an empty token".
+  ADMIN_TOKEN: process.env.ADMIN_TOKEN,
+  ADMIN_UI_ORIGIN: optional("ADMIN_UI_ORIGIN", "http://localhost:3000"),
+
+  // Phase 6: $/1M-total-tokens rate, keyed by exact upstreamBaseUrl. Parsed fail-open -
+  // cost is diagnostic/informational only, never a security- or correctness-relevant
+  // control like sensitivity/availabilityMode, so malformed config degrades to "no rates
+  // configured" rather than crashing startup.
+  UPSTREAM_COST_PER_1M_TOKENS_USD: parseRateTable(optional("UPSTREAM_COST_PER_1M_TOKENS_USD", "{}")),
 } as const;
+
+function parseRateTable(raw: string): Record<string, number> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") return parsed as Record<string, number>;
+  } catch {
+    // malformed config -> "no rates configured", not a startup crash
+  }
+  return {};
+}

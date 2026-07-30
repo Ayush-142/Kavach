@@ -8,6 +8,10 @@ build/
 *.tsbuildinfo
 npm-debug.log*
 
+# Next.js (packages/web)
+.next/
+next-env.d.ts
+
 # Python
 .venv/
 __pycache__/

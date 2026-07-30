@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
+import cors from "@fastify/cors";
 import { performance } from "node:perf_hooks";
 import { pathToFileURL } from "node:url";
 import { OUTPUT_LEAK_SIMILARITY_CUTOFF } from "@kavach/core";
@@ -6,12 +7,14 @@ import { ENV } from "./env.js";
 import { resolveKeyConfig, resolveUpstreamKey, UpstreamCredentialMissingError, ConfigLookupUnavailableError } from "./config.js";
 import { forwardChatCompletions, UpstreamFailureError } from "./proxy.js";
 import { logRequest, type LogRequestInput } from "./logging.js";
-import { pingMongo, ensureRequestLogTtlIndex } from "./mongo.js";
+import { pingMongo, ensureRequestLogTtlIndex, ensureRequestIndexes, ensureKeysIndexes } from "./mongo.js";
 import { pingRedis } from "./redis.js";
 import { extractUserMessageTexts, runCascade, type Stage2Runtime } from "./cascade.js";
 import { loadStage2Runtime } from "./stage2Runtime.js";
 import { loadOutputScanRuntime, type OutputScanRuntime } from "./outputScanRuntime.js";
 import { generateCanaryToken, injectCanary, type OutputScanConfig } from "./outputScan.js";
+import { requireAdminToken } from "./adminAuth.js";
+import { registerAdminRoutes } from "./adminRoutes.js";
 
 /** Mutable holder so a background load (Phase 7) can swap the runtime in after
  * `app.listen()` without the route handler or /health closing over a stale snapshot. */
@@ -78,6 +81,25 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
     }
     return reply.code(503).send({ status: "degraded", mongo: mongoOk, redis: redisOk, stage2: stage2Ok, outputScan: outputScanOk });
   });
+
+  // Phase 6: admin API, scoped entirely to this encapsulated plugin registration -
+  // Fastify's plugin encapsulation makes it structurally impossible (not just
+  // convention) for requireAdminToken or CORS here to leak onto /v1/chat/completions or
+  // /health, and for the proxy route's per-key auth to leak into /admin.
+  app.register(
+    async (adminApp) => {
+      await adminApp.register(cors, {
+        origin: ENV.ADMIN_UI_ORIGIN,
+        methods: ["GET", "PATCH", "OPTIONS"],
+        // Explicit allowlist rather than relying on @fastify/cors reflecting the
+        // browser's Access-Control-Request-Headers back verbatim.
+        allowedHeaders: ["Authorization", "Content-Type"],
+      });
+      adminApp.addHook("preHandler", requireAdminToken);
+      registerAdminRoutes(adminApp);
+    },
+    { prefix: "/admin" },
+  );
 
   app.post("/v1/chat/completions", async (req, reply) => {
     const tsIn = new Date();
@@ -175,6 +197,7 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
             signals: cascadeSignals,
             stage1LatencyMs,
             stage2LatencyMs,
+            upstreamBaseUrl: keyConfig.upstreamBaseUrl,
           },
           req.log,
         );
@@ -227,6 +250,7 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
             signals: cascadeSignals,
             stage1LatencyMs,
             stage2LatencyMs,
+            upstreamBaseUrl: keyConfig.upstreamBaseUrl,
           },
           req.log,
         );
@@ -261,6 +285,8 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
         stage1LatencyMs,
         stage2LatencyMs,
         outputLatencyMs: result.outputLatencyMs,
+        usage: result.usage,
+        upstreamBaseUrl: keyConfig.upstreamBaseUrl,
       },
       req.log,
     );
@@ -308,6 +334,12 @@ async function main() {
   // connections any more than the Stage 2 warmup below should.
   ensureRequestLogTtlIndex().catch((err) => {
     app.log.error({ err }, "failed to ensure request-log TTL index (non-fatal)");
+  });
+  ensureRequestIndexes().catch((err) => {
+    app.log.error({ err }, "failed to ensure request indexes (non-fatal)");
+  });
+  ensureKeysIndexes().catch((err) => {
+    app.log.error({ err }, "failed to ensure keys indexes (non-fatal)");
   });
 
   const warmupStart = performance.now();

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { redactPreview } from "@kavach/core";
-import { requestsCollection, type RequestLogDocument, type ResolvedStage, type Verdict } from "./mongo.js";
+import { requestsCollection, type RequestLogDocument, type ResolvedStage, type Verdict, type UsageInfo } from "./mongo.js";
+import { estimateCostUsd } from "./cost.js";
+import { ENV } from "./env.js";
 
 export interface LogRequestInput {
   keyId: string;
@@ -28,6 +30,14 @@ export interface LogRequestInput {
    * already blocked before a response existed to scan - same "absent, not zero"
    * convention as the other per-stage latencies. */
   outputLatencyMs?: number;
+  /** Phase 6: undefined when the upstream response didn't include usage (e.g. most
+   * streaming responses), or the request never reached a response to parse (block /
+   * upstream-failure paths). */
+  usage?: UsageInfo;
+  /** Phase 6: the key's configured upstream at request time - always passed when
+   * available, independent of whether usage was captured, so the doc is queryable by
+   * upstream even for requests that never produced usage. */
+  upstreamBaseUrl?: string;
 }
 
 export async function logRequest(input: LogRequestInput): Promise<RequestLogDocument> {
@@ -50,6 +60,9 @@ export async function logRequest(input: LogRequestInput): Promise<RequestLogDocu
       request: redactPreview(input.requestBodyText),
       response: redactPreview(input.responseBodyText),
     },
+    usage: input.usage,
+    upstreamBaseUrl: input.upstreamBaseUrl,
+    estimatedCostUsd: estimateCostUsd(input.usage?.totalTokens, input.upstreamBaseUrl, ENV.UPSTREAM_COST_PER_1M_TOKENS_USD),
   };
   await requestsCollection().insertOne(doc);
   return doc;
