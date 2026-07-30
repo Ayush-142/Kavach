@@ -9,6 +9,7 @@ import {
   combinedStrict,
   combinedPermissive,
 } from "./detectors/stage2.js";
+import { classifierBaseline } from "./detectors/stage3.js";
 import { computeHeadlineReport, summarizeLatency, type WilsonInterval } from "./metrics.js";
 import { runDetector } from "./runner.js";
 import { loadSplit, type SplitName } from "./splitLoader.js";
@@ -28,6 +29,7 @@ const DETECTORS: Record<string, Detector> = {
   combined: combinedBalanced,
   combinedStrict,
   combinedPermissive,
+  classifierBaseline,
 };
 
 /** Detectors whose latency/ablation fixtures should be sized to Stage 2's tighter
@@ -213,7 +215,14 @@ async function main() {
   if (args.ablation) {
     // plan §9 Phase 2/3 deliverable: fills the stage1_only or stages_1_2 ablation row
     // with real numbers (both sat as "TODO" since Phase 0).
-    const row: AblationRow | null = args.detector === "stage1" ? "stage1_only" : args.detector === "combined" ? "stages_1_2" : null;
+    const row: AblationRow | null =
+      args.detector === "stage1"
+        ? "stage1_only"
+        : args.detector === "combined"
+          ? "stages_1_2"
+          : args.detector === "classifierBaseline"
+            ? "classifier_baseline"
+            : null;
     if (!row) {
       console.log(`  --- ablation: --ablation only fills a row for --detector=stage1 or --detector=combined (got '${args.detector}') ---`);
     } else {

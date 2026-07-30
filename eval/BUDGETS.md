@@ -195,3 +195,32 @@ accepts no connections at all** — a rolling restart (keep the old instance ser
 until the new one reports ready) or an accepted downtime window is a decision Phase 7
 must make explicitly; not addressed here, flagged so Phase 7 doesn't rediscover it as a
 surprise during a real deployment.
+
+## Phase 4 — Stage 3 measured, not deployed (2026-07-30, K3 closeout)
+
+The X3 composition question this section deferred ("the `local embedding wins` full-cascade figure
+still needs revisiting once Stage 3 exists") is **resolved by not deploying Stage 3** — see
+`eval/PHASE4_RESULTS.md` for the full measurement and reasoning (a decision gate found the classifier
+cannot beat doing nothing at any threshold on the traffic the cascade's own routing sends it, at a
+4-4.5x FPR cost). **The full-cascade production latency ceiling therefore stands at Stages 1+2's already
+approved numbers (p95 ≤ 70ms, this file's Phase 3 section above)** — no revision needed, nothing
+pending.
+
+The sidecar's own measured latency is kept here as **reference data for the §8 forward-hypothesis
+work, not a production number** (unbatched, fp32, no quantization attempted — a known-unoptimized
+serving path):
+
+| | typical (real val traffic, n=7870) | worst-case (synthetic pathological, n=210) |
+|---|---|---|
+| p50 | 52.286ms | 1259.294ms |
+| p95 | 699.046ms | 1332.865ms |
+
+For scale: this is far above what a deployed Stage 3 would need to hit the (now moot) ~40-80ms
+allowance a three-stage cascade would have had within the original 150ms full-cascade ceiling. If the
+§8 forward-hypothesis routing design is ever built, int8 ONNX quantization (the same `q8` precedent
+already proven for Stage 2's MiniLM) and batching (currently hard-capped at 1 per call — see `BUGLOG.md`
+2026-07-30 for why) are the two known levers, both unexplored here, not assumed sufficient.
+
+**Cost:** unaffected — self-hosted, no per-token billing, and moot regardless since nothing is
+deployed. `eval/harness`'s ablation table records `classifier_baseline`'s `costPer1k: 0` for
+completeness, not because a real cost decision was made.

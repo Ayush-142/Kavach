@@ -31,6 +31,14 @@ now unblocked with the user's HF token).
 - **Row counts (real):** `train` 546 rows, `test` 116 rows — **total 662**. Label
   distribution: 263 injection (attack) / 399 benign combined. Original train/test split
   is not reused — all sources are re-split together (§6).
+- **Baseline-classifier contamination note (Phase 4, 2026-07-30):** `deepset/deberta-v3-base-injection`
+  (a candidate off-the-shelf Stage 3 baseline) was fetched and its model card confirms it is fine-tuned
+  directly on this exact dataset (`deepset/prompt-injections`) — the same corpus our `deepset` split rows
+  come from. Using it as a baseline would be train-on-eval for every `deepset`-source row in `val`/`test`.
+  **Disqualified for this reason alone**, not a soft preference — see `eval/PHASE4_RESULTS.md`.
+  `protectai/deberta-v3-base-prompt-injection-v2` was used instead (its named training-dataset list does
+  not include `deepset/prompt-injections`, though full provenance of all ~17 named datasets isn't
+  independently verified — reported as an open uncertainty in the Phase 4 results, not asserted clean).
 
 ### 1.2 JailbreakBench
 

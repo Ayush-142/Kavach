@@ -22,5 +22,9 @@ __pycache__/
 # LMSYS-Chat-1M, HackAPrompt, JailbreakBench artifacts, etc.)
 eval/data/
 
+# Downloaded/trained model weights: large binary artifacts, re-fetchable/re-buildable
+# (see Stage3ModelMetadata's weightsSha256 pinning instead of committing the weights)
+packages/classifier/models/
+
 # Test split is locked: only its hash is committed (see eval/splits/test.manifest.sha256)
 eval/splits/test.manifest.jsonl
