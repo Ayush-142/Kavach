@@ -44,6 +44,13 @@ export type KavachServer = FastifyInstance & { stage2Box: Stage2Box; outputScanB
  */
 export function buildServer(stage2: Stage2Runtime | null = null, outputScanRuntime: OutputScanRuntime | null = null): KavachServer {
   const app = Fastify({
+    // Phase 7 finding (eval/PHASE7_RESULTS.md): without this, Fastify's default
+    // logger is a no-op (abstract-logging's nullLogger) - every app.log.info/.error
+    // call in this file, including the "Stage 2 ready."/"Output scan ready." warmup
+    // lines the Phase 7 plan explicitly required to be visible, was silently
+    // swallowed in the deployed container. `true` -> pino at its default "info"
+    // level, JSON to stdout - exactly what `docker logs` captures.
+    logger: true,
     bodyLimit: ENV.BODY_LIMIT_BYTES, // R3: deliberate limit for real LLM payloads
   }) as unknown as KavachServer;
   app.stage2Box = { current: stage2 };

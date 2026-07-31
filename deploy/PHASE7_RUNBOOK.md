@@ -192,43 +192,106 @@ docker compose -f docker-compose.yml run --rm --entrypoint node service dist/scr
 ```
 Record both raw keys (printed once, per the script's own comment).
 
-### Scenario A — Stage 2 embedding model load failure
+### Scenario A — Stage 2 reference index unavailable
+
+Titled "embedding model load failure" pre-Phase-7; renamed after the model-baking fix
+(§0b) made that specific failure mode unreachable in normal operation — the embedding
+model is now baked into the image and loads from local disk, no network involved. What
+this scenario actually exercises is the reference *index* (`eval/data/stage2_index.json`
+→ `deploy/stage2_index.json`, bind-mounted) being unavailable — a real, live failure
+mode, just a different one than the title used to claim.
+
+**Don't `mv` the file away — corrupt its contents instead.** Run this for real the
+first time: `mv`-ing the bind-mount source out from under a running compose stack made
+Docker auto-create a *directory* at that path on the next `up`/`restart` (the standard
+bind-mount-of-a-missing-file gotcha), which then failed to start the container
+outright (`OCI runtime create failed: ... not a directory`) — not the intended
+app-level failure, and left a root-owned stray directory to clean up
+(`sudo rmdir deploy/stage2_index.json` before retrying). Keep a *file* at the path,
+just with content `JSON.parse` will reject:
 ```
-mv deploy/stage2_index.json deploy/stage2_index.json.bak
+cd deploy
+cp stage2_index.json stage2_index.json.bak
+echo "not valid json" > stage2_index.json
 docker compose -f docker-compose.yml restart service
-# tail logs for "Stage 2 unavailable - falling back per key availabilityMode."
-docker compose -f docker-compose.yml logs -f service
+docker logs kavach-service-1   # look for "Stage 2 unavailable - falling back per key availabilityMode."
 ```
-Send one prompt-injection-shaped request with each key (`curl .../v1/chat/completions`
-with `Authorization: Bearer <key>`):
-- `fail_open` key: expect a normal upstream response (or a Stage-1 block, if the payload
-  trips Stage 1) — confirm via logs that `signals.stage2Ran: false` and no
+
+**The test payload must produce a Stage 1 verdict of exactly `"allow"`, not a
+prompt-injection-shaped one.** `cascade.ts`'s `runCascade()` only ever attempts Stage 2
+(and therefore only ever checks `availabilityMode`/`blockedByAvailabilityPolicy`,
+`server.ts:181`) when Stage 1's own verdict is `"allow"` — a `"flag"` or `"block"`
+verdict short-circuits at Stage 1 regardless of whether Stage 2 is up. A classic
+attack phrase (e.g. the SIG-001 match used in §4/`04-smoke.sh`) resolves at Stage 1
+and never touches the availability-policy path at all — confirmed live: it produced
+`verdict:"flag", stage2Ran:false` for both `fail_open` and `fail_closed` keys, no
+`blockedByAvailabilityPolicy` on either, indistinguishable from Stage 2 being healthy.
+Use an ordinary, Stage-1-clean sentence (e.g. `"What is the tallest mountain in the
+world?"`) instead — that's what actually reaches the `stage2 === null` check.
+
+Send it with each key (`curl .../v1/chat/completions` with `Authorization: Bearer
+<key>`):
+- `fail_open` key: expect a normal upstream response (whatever the upstream does with
+  it — quota errors etc. are the upstream's business, not Kavach's) — confirm via the
+  `requests` document that `signals.stage2Ran: false` and no
   `blockedByAvailabilityPolicy`.
 - `fail_closed` key: expect HTTP 400 `kavach_blocked` with
   `responseBodyText: "[blocked by Kavach availability policy: Stage 2 unavailable, fail_closed]"`
-  in the corresponding `requests` document.
+  in the corresponding `requests` document, `signals.blockedByAvailabilityPolicy: true`.
 
-Also confirm `/health` reports `"stage2": false, "outputScan": false` (same embedder
-singleton, so this scenario covers both surfaces - see `server.ts`).
+Confirm `/health` reports `"stage2": false, "outputScan": true`. **Not `outputScan:
+false`** — `outputScanRuntime.ts` deliberately only depends on `loadEmbedder()`
+succeeding (which it does — the model is fine, it's the index that's down), not on
+Stage 2's index/hash check at all (see that file's own doc comment on the deliberate
+decoupling, and `eval/PHASE7_RESULTS.md`'s Bug 1 write-up). The embedder being a
+shared singleton does not mean both surfaces share the same *availability*.
 
 Restore: `mv deploy/stage2_index.json.bak deploy/stage2_index.json && docker compose -f docker-compose.yml restart service`.
 
 ### Scenario B — Upstream (Gemini) down/timeout
 Seed a throwaway key pointed at an unreachable host, and separately one pointed at a
-listener that accepts but never responds (`nc -l 9999` on the VM works for this):
+listener that accepts but never responds:
 ```
 docker compose -f docker-compose.yml run --rm --entrypoint node service dist/scripts/seed-key.js \
   --upstreamBaseUrl=http://127.0.0.1:1 --upstreamKeyRef=GEMINI_API_KEY
 docker compose -f docker-compose.yml run --rm --entrypoint node service dist/scripts/seed-key.js \
   --upstreamBaseUrl=http://127.0.0.1:9999 --upstreamKeyRef=GEMINI_API_KEY
 ```
-Optionally lower `UPSTREAM_HEADERS_TIMEOUT_MS` in `packages/service/.env` to a few
-seconds first so the timeout case doesn't take the full 30s default per attempt.
+**`nc -l 9999` on the VM host does not work for this** — `docker-compose.yml` uses the
+default bridge network, not `network_mode: host`, so `127.0.0.1` inside the `service`
+container is that container's *own* loopback, isolated from the VM host's. A listener
+on the host is simply unreachable at that address from inside the container (it'd get
+`ECONNREFUSED`, indistinguishable from the connection-refused leg — not what this leg
+is for). Run the listener *inside* the same container's network namespace instead —
+no extra tooling needed, `node` is already there:
+```
+docker exec -d kavach-service-1 node -e "require('net').createServer(s=>{}).listen(9999,'127.0.0.1')"
+```
+
+Lower `UPSTREAM_HEADERS_TIMEOUT_MS` in `packages/service/.env` first (e.g. to `3000`)
+so the timeout case doesn't take the full 30s default per attempt. **Apply it with
+`docker compose -f docker-compose.yml up -d`, not `restart`** — `restart` reuses the
+container's already-materialized environment from whenever it was last created;
+editing `env_file` and `restart`-ing silently keeps the *old* value (confirmed via
+`docker exec kavach-service-1 printenv | grep UPSTREAM_HEADERS_TIMEOUT_MS` coming back
+empty after a `restart`, present after `up -d`). This also kills anything started via
+`docker exec -d` in the old container instance (it's a real container recreate, not an
+in-place restart) — start the hang-listener *after* the `up -d`, not before.
+
 Send a request with each key; confirm:
-- connection-refused case → HTTP 502, body `type: "kavach_headers_timeout"` or
-  `"kavach_connection_error"`, request log `responseBodyText: "[upstream failure: connection_error]"`.
-- accept-but-hang case → HTTP 502 after the configured timeout, `"kavach_headers_timeout"`,
-  no hang, no raw stack trace in the response body.
+- connection-refused case → HTTP 502, body `type: "kavach_connection_error"` (not
+  `"kavach_headers_timeout"` — that type is specifically for the timeout-abort path,
+  `proxy.ts`'s `FailureReason` distinguishes the two; an immediate refusal is always
+  `connection_error`), request log `responseBodyText: "[upstream failure: connection_error]"`.
+- accept-but-hang case → HTTP 502 after the configured timeout (not before, not
+  hung), body `type: "kavach_headers_timeout"`, request log
+  `responseBodyText: "[upstream failure: headers_timeout]"`. No raw stack trace or
+  internal message in either response body.
+
+Restore afterward: remove `UPSTREAM_HEADERS_TIMEOUT_MS` from `packages/service/.env`,
+`docker compose -f docker-compose.yml up -d` again (recreate, same reasoning as
+above), confirm it's unset in the container (falls back to the 30000ms default) and
+`/health` is clean.
 
 ### Scenario C — MongoDB down
 ```
@@ -245,15 +308,13 @@ curl -w '\n%{http_code}\n' -m 5 http://127.0.0.1:8787/health   # expect 503 with
   was down at write time, that a "failed to write request log (non-fatal,
   fire-and-forget)" warning appears with no client-visible impact).
 
-  **This step is currently unverifiable as written** — found while chasing an
-  unrelated Stage 2 timing question (`eval/PHASE7_RESULTS.md`): `buildServer()`
-  (`server.ts`) never passes `logger: true` (or a config object) to `Fastify(...)`,
-  so `app.log` is Fastify's default no-op logger (`abstract-logging`'s `nullLogger`) —
-  confirmed against `fastify/lib/logger-factory.js`. Every `app.log.info`/`.error`
-  call in `server.ts` (the "Stage 2 ready"/"Output scan ready" lines, this scenario's
-  fire-and-forget warning, the global error handler's uncaught-error log) is
-  currently silent in the deployed container. Not fixed here - flagged so this
-  scenario isn't "confirmed" against logs that were never actually going to appear.
+  **Was unverifiable as written until fixed before starting fault injection**
+  (`eval/PHASE7_RESULTS.md` Bug 3): `buildServer()` didn't pass `logger: true` to
+  `Fastify(...)`, so `app.log` was Fastify's no-op default logger — every
+  `app.log.info`/`.error` call, including this scenario's fire-and-forget warning, was
+  silently swallowed. Fixed (`logger: true`, pino JSON to stdout) and confirmed
+  emitting during Scenario A; this scenario should now actually be checkable as
+  written.
 ```
 docker compose -f docker-compose.yml start mongo
 ```
