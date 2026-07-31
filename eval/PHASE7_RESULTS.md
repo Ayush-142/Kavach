@@ -618,6 +618,43 @@ exists), temporary scripts/logs removed from the VM. `test/mockUpstream.ts`'s ne
 infra, not single-use scratch) along with `deploy/docker-compose.loadtest.yml` for any
 future load test.
 
-## Not yet run
+## §6 — demo video staging (prep done, recording itself not yet run)
 
-The demo video (§6) — stays manual, per the runbook's own scope.
+`deploy/06-demo-commands.md` has the exact copy-paste commands for shots A/B/C plus a
+dashboard demo-readiness check, all sanity-run live against the deployed gateway.
+Findings surfaced during staging:
+
+- **Admin API was unusable going in**: `ADMIN_TOKEN` had never been set on the VM (no
+  prior task needed it), so every `/admin/*` route returned `503
+  kavach_admin_unconfigured`. Generated one and deployed it to
+  `packages/service/.env` on the VM, redeployed (`docker compose up -d service`, only
+  `service` recreated), confirmed fixed via a bogus-token probe (`401` now, not `503`)
+  — the token's real value was deliberately never displayed in this session (see the
+  demo doc's retrieval command); the operator fetches it directly from the VM.
+- **Dashboard deps were never installed** (`npm install` at the repo root — workspace
+  hoisting, not a `packages/web`-local install) and needed `packages/web/.env.local`
+  with `NEXT_PUBLIC_ADMIN_API_URL=https://kavach-ayush.duckdns.org` to point at the
+  deployed gateway instead of its `localhost:8787` default.
+- **Two unrelated stale local `node` processes** (a leftover dashboard and a leftover
+  local Kavach service, idle ~24h, holding ports 3000/8787) were found and killed after
+  confirming with the user — port 3000 specifically matters because
+  `ADMIN_UI_ORIGIN` defaults to `http://localhost:3000` and CORS will reject any other
+  origin; verified live afterward with a real `OPTIONS` preflight from that origin
+  against the deployed gateway (`204`, correct `Access-Control-Allow-Origin`).
+- **Gemini's free-tier quota was hit mid-staging** — shot C (benign, through Kavach)
+  got two real `429 RESOURCE_EXHAUSTED` responses in a row (the second after waiting
+  out the error's own retry window, confirming it's the daily cap, not a short
+  rate-limit). Kavach's own behavior was still verified correct server-side (the
+  request logged `verdict:"allow", resolvedAtStage:2` — detection passed it through
+  correctly; Gemini's rejection is what the client saw). No genuine 200 for shot C was
+  captured today; the demo doc flags this as a pre-recording quota check, not
+  something to paper over.
+- **Review Queue's verdict filter defaults to `flag`, not `block`** — shot B's blocked
+  request (verified present in the deployed `requests` collection, `verdict:"block",
+  resolvedAtStage:1`) will not appear on that page until the dropdown is switched to
+  `block`. Flagged explicitly in the recording-day checklist so it isn't a surprise on
+  camera. The Overview page's "Recent traffic" table has no such filter and shows both
+  shots B and C immediately - confirmed the underlying data is there and correctly
+  shaped for both pages.
+
+Not yet run: the actual recording (manual, by the user).
