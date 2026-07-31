@@ -13,11 +13,19 @@ services:
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
     volumes:
       - mongo_data:/data/db
+    # VALIDATED, not just kept (Phase 7 §3, 2026-08-01): peak observed 105.6MiB across
+    # ~28.5k requests over 4x5min sustained-load combos + a 100-req/concurrency-20
+    # burst (deploy/PHASE7_RUNBOOK.md §3) - well within this limit (4.8x headroom), no
+    # contradiction found, left unchanged.
     mem_limit: 512m
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
+    # VALIDATED (Phase 7 §3, 2026-08-01): peak observed 3.8MiB under the same load (see
+    # mongo's comment above) - redis is only ever touched by /health's ping in this
+    # phase, so this is idle-plus-noise, not a load-driven number. Left unchanged;
+    # generously oversized relative to actual usage, but nothing to gain from shrinking.
     mem_limit: 256m
     restart: unless-stopped
 
@@ -55,11 +63,17 @@ services:
     # publicly published port.
     ports:
       - "127.0.0.1:8787:8787"
-    # PLACEHOLDER, not a measurement (Phase 7 plan §3 amendment: mem_limits must be set
-    # from measured peak RSS under load, run ON this VM, not guessed). Replace once the
-    # Phase 7 runbook's load-test step has produced a real number; do not treat this
-    # value as final.
-    mem_limit: 768m
+    # MEASURED (Phase 7 §3, 2026-08-01, deploy/PHASE7_RUNBOOK.md §3 /
+    # eval/PHASE7_RESULTS.md): raw peak RSS 216.2MiB, against a mock upstream (real
+    # OpenAI-format ~1-2KB fixture bodies, non-streaming) on this VM, across 4x5min
+    # sustained-load combos (detectionEnabled x outputScanning) plus a 100-req/
+    # concurrency-20 burst against the heaviest combo - the burst did not exceed
+    # sustained steady-state (216.0MiB vs 216.2MiB), because these small fixture bodies
+    # make buffer-then-scan's per-request cost negligible; this is a known limitation of
+    # the measurement, not evidence larger real responses are equally cheap. 512m =
+    # peak x ~2.4, replacing the unmeasured 768m placeholder. Re-measure if real
+    # response sizes turn out to be materially larger than ~1-2KB.
+    mem_limit: 512m
     restart: unless-stopped
 
 volumes:

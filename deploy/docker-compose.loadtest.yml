@@ -1,0 +1,18 @@
+# Phase 7 §3 (mem_limit sizing) - temporary compose override, NOT part of the normal
+# deploy. Merge on top of the main file for the duration of the load test only:
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.loadtest.yml up -d mock-upstream
+# and tear down afterward:
+#   docker compose -f docker-compose.yml -f deploy/docker-compose.loadtest.yml rm -sf mock-upstream
+#
+# Reuses the already-built `kavach-service` image (no separate Dockerfile/build) so the
+# mock is exactly as cheap as a second process, not a new image to maintain. It joins
+# the same compose network as `service`/`mongo`/`redis` and is reachable at
+# `http://mock-upstream:9099/v1` by compose DNS - never published to the host or
+# internet.
+services:
+  mock-upstream:
+    image: kavach-service
+    entrypoint: ["node", "dist/scripts/run-load-mock.js"]
+    environment:
+      PORT: "9099"
+    restart: "no"

@@ -36,7 +36,7 @@ export interface MockUpstream {
   echoCanaryDelayMs?: number;
 }
 
-export function startMockUpstream(): Promise<MockUpstream> {
+export function startMockUpstream(opts?: { host?: string; port?: number }): Promise<MockUpstream> {
   const nonStreamingFixture = readFileSync(path.join(FIXTURES_DIR, "non-streaming.json"));
   const streamingFrames = splitSseFrames(readFileSync(path.join(FIXTURES_DIR, "streaming.sse")));
 
@@ -127,12 +127,17 @@ export function startMockUpstream(): Promise<MockUpstream> {
     });
   });
 
+  const host = opts?.host ?? "127.0.0.1";
+  const requestedPort = opts?.port ?? 0;
   return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(requestedPort, host, () => {
       const addr = server.address();
-      const port = typeof addr === "object" && addr ? addr.port : 0;
+      const port = typeof addr === "object" && addr ? addr.port : requestedPort;
       state.server = server;
-      state.baseUrl = `http://127.0.0.1:${port}/v1`;
+      // A 0.0.0.0 bind address isn't a valid host to connect *to* - reportedBaseUrl lets
+      // callers (e.g. run-load-mock.ts, binding 0.0.0.0 for container reachability) hand
+      // out a real connectable URL instead.
+      state.baseUrl = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}/v1`;
       resolve(state);
     });
   });

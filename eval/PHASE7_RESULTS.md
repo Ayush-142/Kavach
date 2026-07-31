@@ -526,9 +526,98 @@ period), so the most likely explanation is simply that they were coarser, differ
 timed measurements taken under different conditions - not a discrepancy with a single
 root cause.
 
+## §3 — `mem_limit` sizing (run, mem_limit set: service 512m, mongo/redis validated unchanged)
+
+**Setup change from the original plan:** a minimal mock upstream
+(`packages/service/scripts/run-load-mock.ts`, a thin wrapper around the existing
+`test/mockUpstream.ts` with a new `host`/`port` option) ran as a temporary compose
+sidecar (`deploy/docker-compose.loadtest.yml`, reusing the already-built
+`kavach-service` image, merged onto the main compose file only for the test's
+duration), returning the existing ~1.4KB non-streaming fixture. This removed Gemini
+quota and upstream latency as variables — memory under load should reflect Kavach's
+own detection/buffering pipeline, not what's on the other end of the wire.
+
+**Three real bugs surfaced and fixed while building this, before any usable data:**
+1. `ssh "cd X && A & B"` backgrounds the *entire* `&&`-chain (`cd X && A`) in a
+   subshell, so `cd`'s effect doesn't reach `B` — the first sustained-load attempt sent
+   **zero** real requests (`bash: loadtest_gen.sh: No such file or directory`, silently
+   lost in a background task's output). Fixed by giving each command its own `cd`.
+2. The load generator's cleanup line, `rm -f "$OUT".*.log`, matched its own
+   just-written `"$OUT.requests.log"` output file (same prefix, same `.log` suffix) and
+   deleted it immediately after creating it. Fixed by naming the intermediate
+   per-worker files `"$OUT.worker.$$.log"` so the glob can't collide with the final
+   output name.
+3. The load-test keys were seeded with `--upstreamKeyRef=OLLAMA_DUMMY_KEY` (copied from
+   local dev convention), which the deploy host's `packages/service/.env` doesn't set
+   (only `GEMINI_API_KEY` is templated there — `OLLAMA_DUMMY_KEY` is a local-only
+   convenience var, never part of the deploy template). Every request failed
+   `resolveUpstreamKey` before ever reaching the cascade or the mock
+   (`"upstream credential env var is not set"`, HTTP 500) — caught because bug #2 had
+   already destroyed the per-request status log for the *first* successful-looking
+   sustained-load run, so its memory numbers (which showed a real rise) were re-checked
+   and found to rest on the same broken credential, and discarded rather than kept.
+   Fixed by deleting and re-seeding all 4 keys with `--upstreamKeyRef=GEMINI_API_KEY`
+   (present on the host; the mock never inspects the header's value, only that
+   `resolveUpstreamKey` resolves *something*).
+
+**Idle baseline** (post-warmup, before any load): service 138.9MiB, mongo 84.94MiB,
+redis 5.258MiB (mock-upstream itself: 16.16MiB, irrelevant to the real deploy).
+
+**Sustained load** — 4 combos (`detectionEnabled` × `outputScanning`), 5 minutes each,
+concurrency 3, direct to `127.0.0.1:8787` (bypassing Caddy — internal profiling load,
+not a client-experience measurement), `docker stats` sampled every 3s:
+
+| combo | requests | throughput | service MiB (min-max) | mongo MiB | redis MiB |
+|---|---|---|---|---|---|
+| load-baseline (`detectionEnabled:false, outputScanning:false`) | 13607/13607 `200` | ~45 req/s | 196.5-214.6 | 78.97-92.7 | 3.53-3.79 |
+| load-cascade (`detectionEnabled:true, outputScanning:false`) | 6881/6881 `200` | ~23 req/s | 214.5-215.5 | 92.45-100.7 | 3.54-3.79 |
+| load-baseline-outputscan (`detectionEnabled:false, outputScanning:true`) | 4692/4692 `200` | ~15.6 req/s | 215.3-215.9 | 100.5-105.3 | 3.53-3.79 |
+| load-cascade-outputscan (`detectionEnabled:true, outputScanning:true`) | 3227/3227 `200` | ~10.8 req/s | 215.6-216.2 | 105-105.5 | 3.29-3.79 |
+
+Zero non-200s across all four combos (28407 requests total). Side finding, not asked
+for but hard to miss: at fixed concurrency, enabling detection and/or output scanning
+roughly quarters achievable throughput (45→10.8 req/s baseline-to-full) — this is a
+per-request latency cost (Stage 2/output-scan embedding inference), not a memory one;
+service memory across all four combos converges tightly to ~214-216MiB regardless of
+which stages are on, mongo grows steadily (~79→105MiB) purely from accumulating
+request-log documents across ~28k requests, redis stays flat (~3.5-3.8MiB, only ever
+touched by `/health`'s ping in this phase).
+
+**Concurrent burst** — 100 requests at concurrency 20 (`xargs -P 20`, fired together,
+not spread over time) against the heaviest combo (load-cascade-outputscan): 100/100
+`200`. **Peak service memory: 216.0MiB — no higher than sustained steady-state
+(216.2MiB).** This is a real, disclosed limitation of the measurement: the mock's
+~1.4KB response bodies make buffer-then-scan's per-in-flight-request cost negligible
+even at concurrency 20 (20 × ~1.4KB ≈ 28KB, noise against a ~215MB baseline) — this
+burst did not exercise the concern it was designed to catch. Treat this run's numbers
+as a lower bound, not a true worst-case for larger real responses.
+
+**`mem_limit` set:**
+
+| container | measured peak | basis | new limit | old limit | headroom |
+|---|---|---|---|---|---|
+| service | 216.2MiB | combo 4 sustained (global max across all runs) | **512m** | 768m (unmeasured placeholder) | ~2.4x |
+| mongo | 105.6MiB (burst) | same load runs | 512m (unchanged, validated) | 512m | ~4.8x |
+| redis | 3.79MiB | same load runs | 256m (unchanged, validated) | 256m | ~68x (generously oversized, not shrunk — nothing to gain) |
+
+`packages/classifier` gets no `mem_limit` and no compose entry, per the runbook — not
+deployed.
+
+**Verification under the new 512m limit:** redeployed (`03-deploy.sh` — only `service`
+recreated, matching §2 run 2's clean behavior, not run 1's mongo/redis drift), confirmed
+`docker inspect kavach-service-1 --format {{.HostConfig.Memory}}` = 536870912 bytes
+(512MiB exactly). Repeated the identical 100-req/concurrency-20 burst: 100/100 `200`,
+peak 149.9MiB (lower than the pre-fix run — a fresh container with less accumulated
+state, not a contradiction). `docker inspect --format {{.State.OOMKilled}}` = `false`,
+`RestartCount` = `0`, `sudo dmesg | grep -i oom` — no matches. Zero OOM kills.
+
+**Teardown:** mock-upstream sidecar removed (`docker compose ... rm -sf mock-upstream`),
+all 4 load-test keys deleted from Mongo (they point at a container that no longer
+exists), temporary scripts/logs removed from the VM. `test/mockUpstream.ts`'s new
+`host`/`port` option and `scripts/run-load-mock.ts` are kept in the repo (reusable
+infra, not single-use scratch) along with `deploy/docker-compose.loadtest.yml` for any
+future load test.
+
 ## Not yet run
 
-`mem_limit` sizing (§3) and the demo video (§6) — these stay manual, one at a time, per
-the runbook's own scope. `mongo`'s `kavach_mongo_data` volume is fresh as of the
-redeploy that fixed Bug 2, so any of these that assume prior state should account for
-that.
+The demo video (§6) — stays manual, per the runbook's own scope.

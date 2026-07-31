@@ -378,32 +378,47 @@ through the whole restart, then stop it and compute, from the log:
   demonstrated separately in Scenario A), and the reconciliation against the older
   numbers above.
 
-## 3. `mem_limit` measurement (must run on the VM, not a dev machine)
+## 3. `mem_limit` measurement (must run on the VM, not a dev machine) — run, see `eval/PHASE7_RESULTS.md` §3 for full results
 
 For the `service` container: with it running under real load, sample memory and set
-`docker-compose.yml`'s `mem_limit` (currently a placeholder, `768m`, explicitly marked
-as not measured) from the result.
+`docker-compose.yml`'s `mem_limit` from the result. **Measured value: `512m`**
+(was the unmeasured `768m` placeholder).
 
-1. Baseline, right after startup completes (post-warmup): `docker stats --no-stream service`.
-2. Sustained load, reusing the existing latency script unmodified, run from the VM or a
-   machine with the deployed key:
-   ```
-   npm run measure-latency -- --directUrl=https://generativelanguage.googleapis.com/v1beta/openai \
-     --proxyUrl=http://127.0.0.1:8787/v1 --apiKey=<deployed kavach key> --model=gemini-flash-latest --streaming=false
-   ```
-   Run it four times (Stage-1-only vs Stage-1+2 keys × outputScanning on/off keys),
-   sampling `docker stats service` every few seconds throughout each run into a log.
-3. Concurrent burst (buffer-then-scan holds full response bodies per in-flight request -
-   steady-state sampling alone would miss this): fire N concurrent requests against an
-   `outputScanning: true` key (e.g. `xargs -P 20` over N curl invocations) while sampling
-   `docker stats` continuously.
-4. Set `mem_limit` = observed peak RSS × 1.5-2x headroom, rounded to a clean number.
-   Record the raw peak, the date, and the test description as a comment next to the
-   value in `docker-compose.yml` — replacing the current placeholder comment, not
-   just the number.
-5. Validate (don't blindly keep) `mongo`'s existing `512m` and `redis`'s `256m` the same
-   way, using `docker stats` during the same load run.
+Setup changed from the original plan: instead of the real Gemini upstream (quota-
+limited, and its latency is noise for a *memory* measurement), a minimal mock upstream
+(`packages/service/scripts/run-load-mock.ts`, reusing `test/mockUpstream.ts` with a new
+`host`/`port` option) runs as a temporary compose sidecar
+(`deploy/docker-compose.loadtest.yml`, merged in only for the duration of the test)
+returning the existing ~1.4KB non-streaming fixture. A load-test key's
+`upstreamBaseUrl` points at it (`http://mock-upstream:9099/v1`) so the measured memory
+reflects Kavach's own detection/buffering pipeline, not upstream jitter.
+
+1. Baseline, right after startup completes (post-warmup): `docker stats --no-stream`.
+2. Sustained load: **not** the latency script (its fixed ~210-iteration run finishes in
+   seconds against a local mock, too short to be "sustained") — a plain bash loop
+   (concurrency 3) hitting `/v1/chat/completions` directly on the VM
+   (`127.0.0.1:8787`, bypassing Caddy/DNS - this is an internal memory-profiling load,
+   not a client-experience measurement) for 5 minutes per combo, four combos
+   (`detectionEnabled` x `outputScanning`, seeded via `seed-key.js`), `docker stats`
+   sampled every 3s into a CSV throughout.
+3. Concurrent burst: 100 requests at concurrency 20 (`xargs -P 20`), fired together
+   (not spread over time) against the heaviest combo (`detectionEnabled:true,
+   outputScanning:true`), same sampling.
+4. Set `mem_limit` = observed peak RSS × 1.5-2x headroom, rounded to a clean number —
+   see `eval/PHASE7_RESULTS.md` §3 for the exact peak and the reasoning for landing at
+   the ~2.4x end of that range (a real, disclosed limitation: the burst didn't push
+   memory above sustained steady-state, because the mock's ~1-2KB bodies make
+   buffer-then-scan's per-request cost negligible at concurrency 20 - this measurement
+   is a lower bound, not a true worst-case for larger real responses).
+5. Validated (not blindly kept) `mongo`'s `512m` and `redis`'s `256m` against the same
+   load run - both comfortably inside their limits, neither changed.
 6. `packages/classifier` gets no `mem_limit` and no compose entry — not deployed.
+7. Verify under the new limit: redeploy, repeat the concurrent burst, confirm
+   `docker inspect service --format '{{.State.OOMKilled}}'` is `false` and `dmesg` has
+   no OOM lines.
+8. Tear down the mock sidecar (`docker compose -f docker-compose.yml -f
+   deploy/docker-compose.loadtest.yml rm -sf mock-upstream`) and delete the load-test
+   keys — they point at a container that no longer exists once torn down.
 
 ## 4. Live smoke test (Gemini OpenAI-compat endpoint)
 
