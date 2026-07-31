@@ -294,56 +294,89 @@ above), confirm it's unset in the container (falls back to the 30000ms default) 
 `/health` is clean.
 
 ### Scenario C — MongoDB down
+
+Order matters — do the warm-up **before** stopping Mongo, not as an afterthought:
 ```
+curl -X POST .../v1/chat/completions -H "Authorization: Bearer <seeded key>" ...   # warm-up, populates the config cache
 docker compose -f docker-compose.yml stop mongo
 curl -w '\n%{http_code}\n' -m 5 http://127.0.0.1:8787/health   # expect 503 within ~2s, mongo:false
 ```
-- Immediately re-send a request with an already-used key (still within the 60s config
-  cache TTL) → should still succeed normally (free resilience from `TtlCache`).
-- Wait out the TTL (or use a key never resolved before) and send again → expect HTTP 503
-  `type: "kavach_unavailable"` (the Phase 7 fix in `config.ts`/`server.ts` — pre-fix this
-  was an uncaught exception echoing the raw driver error).
+- Immediately re-send with the *same* (now-cached) key → should still succeed normally
+  (free resilience from `TtlCache`, no Mongo touched for config resolution).
+- Send a request with a key that was seeded but never actually resolved before Mongo
+  went down (more meaningful than a bogus/nonexistent key — proves a legitimately
+  valid key still fails cleanly when it simply hasn't been cached yet) → expect HTTP
+  503 `type: "kavach_unavailable"` (the Phase 7 fix in `config.ts`/`server.ts` —
+  pre-fix this was an uncaught exception echoing the raw driver error). **Found not
+  fast, then fixed same-session** — confirmed live pre-fix, `responseTime: 30004.8ms`.
+  `resolveKeyConfig`'s Mongo query had no explicit bounded timeout the way `/health`'s
+  ping does (`mongo.ts`'s `withTimeout()`/`HEALTH_CHECK_TIMEOUT_MS` is `/health`-only);
+  it relied on the raw driver's `serverSelectionTimeoutMS` default (30s). Fixed by
+  passing `serverSelectionTimeoutMS: 5000` on the `MongoClient` constructor in
+  `mongo.ts` — client-wide, so it also speeds up the fire-and-forget log-write-failure
+  path below and the non-blocking startup index-creation calls from ~30s to ~5s each,
+  none of which any caller was waiting on. `pingMongo()`'s own 2s `withTimeout()`
+  still wins its race regardless, so `/health`'s bound is unaffected. Re-confirmed live
+  post-fix: `responseTime: 5008.66ms` (`time_total:5.137777` end-to-end via curl). See
+  `eval/PHASE7_RESULTS.md`'s "3c fix" section for the full before/after and the
+  test-URI-override gotcha caught while making this change.
 - Confirm via `docker compose -f docker-compose.yml logs service` that responses to
   already-inflight or successfully-completed requests were still logged (or, if Mongo
   was down at write time, that a "failed to write request log (non-fatal,
-  fire-and-forget)" warning appears with no client-visible impact).
-
-  **Was unverifiable as written until fixed before starting fault injection**
-  (`eval/PHASE7_RESULTS.md` Bug 3): `buildServer()` didn't pass `logger: true` to
-  `Fastify(...)`, so `app.log` was Fastify's no-op default logger — every
-  `app.log.info`/`.error` call, including this scenario's fire-and-forget warning, was
-  silently swallowed. Fixed (`logger: true`, pino JSON to stdout) and confirmed
-  emitting during Scenario A; this scenario should now actually be checkable as
-  written.
+  fire-and-forget)" warning appears with no client-visible impact). Pre-fix, this
+  warning took ~30s to appear (same driver-default timeout as above, on its own
+  independent connection attempt); post-fix, ~5s.
 ```
 docker compose -f docker-compose.yml start mongo
 ```
+Recovery check: `/health` all-true, then one more request with the cached key —
+confirm both the response **and** that its `requests` document actually landed in
+Mongo (proves logging resumed, not just serving).
 
-## 2. Restart-window measurement
+## 2. Restart-window measurement — run, see `eval/PHASE7_RESULTS.md` §2 for full results
 
-Run a continuous probe spanning a real restart, from a machine that can reach the VM's
-published `8787` (or through Caddy once wired):
+Run a continuous probe spanning a real restart, from LOCAL through Caddy/DNS (not the
+VM loopback - the DNS/TLS overhead is real and part of what a client experiences):
 ```
 while true; do
-  code=$(curl -s -o /tmp/health.json -w '%{http_code}' -m 2 http://127.0.0.1:8787/health)
+  code=$(curl -s -o /tmp/health.json -w '%{http_code}' -m 2 https://<domain>/health)
   ready=$(node -pe "JSON.parse(require('fs').readFileSync('/tmp/health.json','utf8')).stage2" 2>/dev/null)
   echo "$(date +%s.%N) code=$code stage2=$ready"
   sleep 0.5
 done
 ```
-In another shell: `docker compose -f docker-compose.yml restart service`. Let the probe
-run through the whole restart, then stop it and compute, from the log:
-- **hard-unavailability gap**: span where `curl` failed to connect at all (process-boot
-  gap) — report the measured duration, do not assert it's zero.
-- **warmup-degradation window**: span where `code=200` but `stage2=false`. The ~55-60s
-  figure in `embedder.ts`'s doc comment predates the Phase 7 model-baking fix (it
-  included a huggingface.co download as part of "cold load") — two ad hoc restarts
-  against the deployed e2-medium VM post-fix measured ~15.8s and ~16.9s instead (see
-  `eval/PHASE7_RESULTS.md`). Re-measure properly with this probe rather than trusting
-  either number as final — report whatever this run actually measures.
-- Repeat once more; both numbers go in `eval/PHASE7_RESULTS.md`, along with an explicit
-  note that `fail_closed` keys had every Stage-2-eligible request blocked for the full
-  warmup-degradation window on each restart (the accepted trade-off, not a bug).
+Alongside it, every 2s, one real `/v1/chat/completions` against a `fail_open` seeded
+key with a benign (Stage-1-"allow") payload, `-m 10` — `stage2Ran` isn't in the client
+response (only in the `requests` doc's `signals`), so correlate it after the run via a
+direct Mongo query on the probe key rather than trying to read it off the HTTP status.
+
+In another shell: `docker compose -f docker-compose.yml up -d --force-recreate
+service` (not `restart` - matches the actual deploy-recreate path, and `restart` was
+already found in Scenario B to not re-read `env_file` on its own). Let the probe run
+through the whole restart, then stop it and compute, from the log:
+- **hard-unavailability gap**: span where `curl` failed to connect at all. **Measured
+  0s on a clean run** (Caddy is host-installed and untouched by the container recreate,
+  so it always answers - either with the real response or a `502` while Kavach itself
+  isn't listening yet). A first attempt at this measurement *did* show an 8-12s gap,
+  but it coincided with `mongo`/`redis` unexpectedly also getting recreated (compose
+  config drift, unrelated to a normal deploy) - re-run clean before trusting a nonzero
+  number here.
+- **warmup-degradation window**: span where `code=200` but `stage2=false`. **Measured
+  ≤3s bounded** on a clean run (probe resolution ~1.2s, so this is an upper bound, not
+  exact). The ~55-60s figure in `embedder.ts`'s doc comment predates the Phase 7
+  model-baking fix (it included a huggingface.co download as part of "cold load"); two
+  earlier ad hoc restarts had measured ~15.8s/~16.9s with no record of restart method
+  or sampling resolution - both are superseded by this probe's numbers, not reconciled
+  to them. The 2495ms Stage-2-ready timer from Bug 3's verification (a different
+  redeploy) is the closer comparison: it's the in-process model-load time alone, and
+  this probe's total observed disruption (~6.6s) is consistent with that plus a few
+  seconds of container/process boot.
+- Repeated once (two full runs); see `eval/PHASE7_RESULTS.md` §2 for both runs' exact
+  numbers, an explicit note that `fail_closed` keys would have every Stage-2-eligible
+  request blocked for the warmup-degradation window on each restart (the accepted
+  trade-off, not a bug - not exercised directly by this `fail_open` probe, already
+  demonstrated separately in Scenario A), and the reconciliation against the older
+  numbers above.
 
 ## 3. `mem_limit` measurement (must run on the VM, not a dev machine)
 

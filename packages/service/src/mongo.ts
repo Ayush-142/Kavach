@@ -71,9 +71,31 @@ export interface RequestLogDocument {
 
 let client: MongoClient | undefined;
 
+// Phase 7 fault injection (Scenario C, §1) found the driver's 30s default
+// serverSelectionTimeoutMS on the critical resolveKeyConfig path (config.ts) - a
+// never-cached key blocked for 30s before returning its clean kavach_unavailable 503.
+// 5000ms is generous for a same-network compose Mongo and applies client-wide: it also
+// speeds up the request-log fire-and-forget write failure (server.ts) from ~30s to ~5s
+// before it's logged, and shortens how long the startup index-creation calls (also
+// fire-and-forget, see main() in server.ts) retry before giving up - neither is on a
+// path a caller waits on, so both stay non-fatal, just faster to surface in logs.
+// pingMongo()'s own withTimeout(2000) already wins that race regardless (2000 < 5000),
+// so /health's bound is unaffected.
+const SERVER_SELECTION_TIMEOUT_MS = 5000;
+
+// The driver options object takes precedence over a same-named query param in the
+// connection string, not the other way round - so the two *.unavailable.test.ts files,
+// which embed their own faster serverSelectionTimeoutMS=500 in MONGO_URI to keep the
+// test suite quick, would otherwise be silently overridden to this slower production
+// default. Only apply the default when the URI doesn't already specify one.
+const URI_HAS_SERVER_SELECTION_TIMEOUT = /[?&]serverSelectionTimeoutMS=/i.test(ENV.MONGO_URI);
+
 export function getMongoClient(): MongoClient {
   if (!client) {
-    client = new MongoClient(ENV.MONGO_URI);
+    client = new MongoClient(
+      ENV.MONGO_URI,
+      URI_HAS_SERVER_SELECTION_TIMEOUT ? {} : { serverSelectionTimeoutMS: SERVER_SELECTION_TIMEOUT_MS },
+    );
   }
   return client;
 }

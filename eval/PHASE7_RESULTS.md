@@ -335,10 +335,200 @@ Restored: removed `UPSTREAM_HEADERS_TIMEOUT_MS` from `packages/service/.env`,
 No Gemini quota consumed by this scenario (both upstreams are fake) — the free-tier
 wall from the smoke-test re-run didn't affect anything here.
 
+## Fault injection Scenario C — MongoDB down (§1) — run, passing
+
+Two keys seeded before stopping Mongo: key A (warmed up, then used again post-stop to
+prove `TtlCache` resilience), key C (seeded but deliberately never resolved before the
+outage, to prove a legitimately valid-but-uncached key still fails cleanly — more
+meaningful than testing with a bogus key, which would fail for an unrelated reason
+regardless of Mongo's state). Gemini's daily quota was already exhausted from earlier
+sessions today, so every real-upstream call in this scenario got `429` from Gemini
+rather than `200` — irrelevant to what this scenario actually measures (whether
+*Kavach* forwards normally vs. returns `503` itself), called out explicitly at each
+step below rather than treated as a problem.
+
+**3b/3d — cached key, Mongo down, one test window, two proofs:**
+- Warm-up (key A, Mongo still up): forwarded normally, Gemini `429` (quota), config
+  cached. Confirmed via logs this request's own log write succeeded (it completed
+  *before* Mongo was actually stopped — sequencing matters here, per the runbook's
+  now-corrected ordering).
+- `docker compose stop mongo`, then immediately resent with key A: forwarded normally
+  again, Gemini `429` (quota) — proves `TtlCache` served the config with zero Mongo
+  involvement.
+- Same request's fire-and-forget log-write failure, from `docker logs`:
+  ```
+  {"level":50,...,"err":{"type":"MongoServerSelectionError","message":"getaddrinfo ENOTFOUND mongo..."},"msg":"failed to write request log (non-fatal, fire-and-forget)"}
+  ```
+  Appeared **30.0s after** the response (`request completed` at
+  `...522279`, this warning at `...552280`) — the MongoDB driver's
+  `serverSelectionTimeoutMS` default, an independent connection attempt on the logging
+  path. Client got its response immediately either way; the log-write failure is
+  invisible to them, exactly as designed.
+
+**3c — the fix-proof, key C (never resolved before the outage):**
+```
+{"error":{"message":"service temporarily unavailable","type":"kavach_unavailable"}}
+HTTP_STATUS:503
+```
+Clean — no stack trace, no `err.message` echoed, matches the fix's contract exactly.
+**Took 30004.8ms** (server-side `responseTime`, confirmed in logs), not fast — same
+30s driver-default as the logging path above. `resolveKeyConfig`'s own Mongo query
+(`config.ts`) had no explicit bounded timeout the way `/health`'s ping does
+(`mongo.ts`'s `withTimeout()` was `/health`-only). "No hang" was true in the sense that
+existed pre-fix (this used to be an uncaught exception echoing the raw driver error,
+not a hang) — but a client making this exact request waited the full 30s for a clean
+503. **Found here, fixed immediately after** — see below, rather than left open.
+
+**3c fix — `serverSelectionTimeoutMS` (found-then-fixed, same session):**
+
+Root cause: `getMongoClient()` (`packages/service/src/mongo.ts`) constructed
+`MongoClient` with no options, so every Mongo operation on the client — not just
+`/health`'s deliberately-bounded ping — inherited the driver's 30s
+`serverSelectionTimeoutMS` default. `/health` is immune only because `pingMongo()`
+separately races it against its own 2s `withTimeout()`; `resolveKeyConfig`'s
+`keysCollection().findOne()` has no such wrapper.
+
+Fix: pass `serverSelectionTimeoutMS: 5000` on the `MongoClient` constructor
+(`SERVER_SELECTION_TIMEOUT_MS` in `mongo.ts`) — generous for a same-network compose
+Mongo, 6x faster than the default. This is client-wide, so it also affects two other
+fire-and-forget paths, both non-blocking to any caller and therefore fine to speed up:
+request-log write failures (`server.ts`) now surface in logs at ~5s instead of ~30s,
+and the three startup index-creation calls (`ensureRequestLogTtlIndex`,
+`ensureRequestIndexes`, `ensureKeysIndexes` — already `.catch()`'d, non-blocking on
+`main()`'s listen path) retry-timeout at ~5s instead of ~30s. `pingMongo()`'s own 2s
+`withTimeout()` still wins its race regardless (2000 < 5000), so `/health`'s bound is
+unchanged. One more effect caught before it shipped: the driver's options object takes
+precedence over a same-named query param embedded in the connection string, which
+would have silently overridden the two `*.unavailable.test.ts` files' own
+`?serverSelectionTimeoutMS=500` (added to keep those tests fast) up to the new 5000ms
+default — fixed by only applying the constructor default when `MONGO_URI` doesn't
+already specify one (`URI_HAS_SERVER_SELECTION_TIMEOUT` check in `mongo.ts`). Full
+local suite re-run after: 40/40 pass, and the two unavailable-tests' own timing
+dropped back from ~5-6s (briefly regressed while the override bug was live) to
+~500-600ms, confirming the URI override still works.
+
+Redeployed via `03-deploy.sh` (second idempotency test — clean rebuild + recreate, no
+manual intervention). Re-ran 3c live against the deployed image: Mongo stopped, a
+fresh never-seen key —
+```
+{"error":{"message":"service temporarily unavailable","type":"kavach_unavailable"}}
+HTTP_STATUS:503
+time_total:5.137777
+```
+Server-side `responseTime` from `docker logs`: **5008.66ms**. Before/after:
+
+| | before fix | after fix |
+|---|---|---|
+| 3c (never-seen key, Mongo down) | 30004.8ms | 5008.66ms |
+
+Restored: `docker compose start mongo`, `/health` back to
+`{"status":"ok","mongo":true,"redis":true,"stage2":true,"outputScan":true}`.
+
+**3a — timed `/health`:**
+```
+elapsed: 2.67s
+{"status":"degraded","mongo":false,"redis":true,"stage2":true,"outputScan":true}
+HTTP_STATUS:503
+```
+Confirms the deliberate distinction from 3c above: `/health` is fast-bounded
+(`HEALTH_CHECK_TIMEOUT_MS`), the key-lookup path is not.
+
+**Recovery:** `docker compose start mongo` → `/health` all-true within the poll
+window. One more request with key A: forwarded normally (Gemini `429`, quota, same as
+every other real-upstream call today), **and** its `requests` document confirmed
+present in Mongo by direct query (`redactedPreview.request` matched the exact payload
+sent) — proves logging resumed, not just serving.
+
+Nothing to restore config-wise (no env changed this scenario, just Mongo stop/start,
+already reversed). `/health` clean at the end:
+`{"status":"ok","mongo":true,"redis":true,"stage2":true,"outputScan":true}`.
+
+## §2 — Restart-window measurement (run, two restarts)
+
+Probed from LOCAL, through Caddy/DNS (`https://kavach-ayush.duckdns.org`), not from the
+VM loopback — this run's numbers include real network/TLS overhead the runbook's
+loopback-based draft loop wouldn't have. Two loops ran concurrently for 90s each: (a)
+`/health` at 2 req/s (`-m 2` timeout, matching the runbook), and (b) one real
+`/v1/chat/completions` every 2s using a freshly-seeded `fail_open`, `balanced`,
+`detectionEnabled:true` key (`label: restart-probe`) with the same benign
+Stage-1-"allow" payload used in Scenario A ("What is the tallest mountain in the
+world?"), `-m 10` timeout. The restart itself: `docker compose up -d --force-recreate
+service`, fired ~5s into each loop. Gemini's free-tier quota was still exhausted
+throughout (irrelevant here too — detection runs before forwarding, so `stage2Ran`
+is set regardless of what the upstream returns).
+
+**`stage2Ran` isn't in the client response** (only in the `signals` written to the
+`requests` doc), so it can't be read off the chat leg's HTTP status alone — after each
+run, the `requests` collection was queried directly for the probe key, giving `tsIn` +
+`signals.stage2Ran` per completed request, correlated against the local timestamps.
+
+**Run 1 — confounded, not representative of a clean restart:**
+`docker compose up -d --force-recreate service` unexpectedly recreated `mongo` and
+`redis` too (config drift from earlier in this session — not something this task asked
+to fix, flagged for awareness). Effects: `/health` (2s timeout) logged a genuine
+connect-refused/timeout span from **34.484s to 42.693s** (8.2s of direct failures,
+neighbor-bounded between the last pre-restart `200` at 33.235s and the first
+post-restart response — a `502` — at 45.431s, so **~8.2-12.2s**). But the *concurrent*
+chat-completion leg (10s timeout, same target) saw **zero** connect failures in that
+exact window — four requests (35.7s, 38.2s, 40.8s, 43.4s) all got normal `429`s, logged
+with `stage2Ran:true`. Only one chat request was actually lost (a `502` at 45.980s) and
+only one landed with `stage2Ran:false` (48.289s, matching `/health`'s single
+`stage2:false` sample at 47.758s). Read together: the "hard unavailability" `/health`'s
+short timeout reported was largely a timeout-sensitivity artifact of the extra
+mongo/redis churn saturating the host, not a true full outage — a client with a more
+realistic timeout barely noticed. Reported per the runbook's instruction to report the
+measured duration rather than assume it — but flagged as unrepresentative of a
+service-only restart.
+
+**Run 2 — clean, service-only** (mongo/redis stayed `Running`, confirming run 1's drift
+was a one-time catch-up, not inherent to `--force-recreate service`):
+- **Hard-unavailability gap: 0s.** `/health` never once failed to connect — Caddy
+  (host-installed, untouched by the container recreate) always answered.
+- **Process-boot gap (Caddy `502`, Kavach not listening yet): ~2.3s** (287.729s to
+  290.055s — first `200` after the restart).
+- **Warmup-degradation window (`200` but `stage2:false`): ≤2.975s bounded**
+  (290.055s→293.030s; last `false` sample at 291.266s, first `true` at 293.030s, so the
+  true flip landed somewhere in a ≤1.76s tail — probe resolution is ~1.2s, not
+  instantaneous).
+- **Total observed disruption** (last fully-healthy sample to next fully-healthy
+  sample): 293.030s − 286.470s = **6.56s**.
+- Chat leg: one `502` (288.916s, the single dropped request), one `stage2Ran:false`
+  (291.63s), all 32 other requests got normal `429`s with `stage2Ran:true` — confirms
+  `fail_open` resilience through the restart, consistent with run 1.
+
+**Both numbers, per the runbook's two-bucket ask:**
+
+| | Run 1 (confounded) | Run 2 (clean) |
+|---|---|---|
+| hard-unavailability gap | ~8.2-12.2s (mongo/redis churn artifact) | 0s |
+| warmup-degradation window | ≤1.95s bounded | ≤2.975s bounded |
+
+Run 2 is the number to trust for a normal `--force-recreate service` deploy. `fail_closed`
+keys would have had every Stage-2-eligible request blocked for the warmup-degradation
+window on both runs (the accepted trade-off, not exercised directly here since the
+probe key is `fail_open` — already demonstrated separately in Scenario A).
+
+**Reconciling 2495ms-internal vs ~15.8s/16.9s-external (Bug 3's finding, above):**
+Three different things were being measured. The **2495ms internal figure** is purely
+`loadStage2Runtime()`'s own timer — local disk reads (baked model, no network fetch)
+plus ONNX runtime init, nothing else. The **~15.8s/16.9s ad hoc figures** were coarse,
+early-session manual timings (predating this probe) with no evidence of what restart
+method or sampling resolution produced them, explicitly logged as "ad hoc" and
+"re-measure properly" in the runbook. This probe's **run 2** (the clean baseline) is the
+one to trust: total observed disruption (6.56s) is broadly consistent with the
+internal 2495ms model-load time plus a few seconds of container/process boot (visible
+as the 502 window) — the two numbers aren't in tension once you account for what each
+one includes. The ~16s figures are superseded, not reconciled to a common cause; there
+was no SIGTERM/stop-grace-period effect found to explain them (checked - no
+`stop_grace_period` is configured anywhere in the compose file, and this run's own
+502-window durations show the old container exiting in ~2s, not waiting out any grace
+period), so the most likely explanation is simply that they were coarser, differently-
+timed measurements taken under different conditions - not a discrepancy with a single
+root cause.
+
 ## Not yet run
 
-Fault injection Scenario C (§1), the full restart-window probe-loop measurement
-(§2, superseding the ad hoc numbers above), `mem_limit` sizing (§3), and the demo
-video (§6) — these stay manual, one at a time, per the runbook's own scope. `mongo`'s
-`kavach_mongo_data` volume is fresh as of the redeploy that fixed Bug 2, so any of
-these that assume prior state should account for that.
+`mem_limit` sizing (§3) and the demo video (§6) — these stay manual, one at a time, per
+the runbook's own scope. `mongo`'s `kavach_mongo_data` volume is fresh as of the
+redeploy that fixed Bug 2, so any of these that assume prior state should account for
+that.
