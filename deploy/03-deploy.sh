@@ -100,23 +100,26 @@ if [ -z "${MONGO_ROOT_PASSWORD:-}" ]; then
 fi
 
 echo ""
-echo "== [1/6] tar repo -> $HOST:$REMOTE_DIR =="
+echo "== [1/7] tar repo -> $HOST:$REMOTE_DIR =="
 # Excludes mirror .dockerignore's intent (secrets, build output, deps, eval corpora),
 # minus eval/data/stage2_index.json which is transferred explicitly in step 2 instead
 # - it's the one thing under eval/data/ that actually needs to reach the VM. GNU tar
 # matches a slash-less --exclude pattern against any path component, same as rsync/
 # gitignore semantics, so these don't need dockerignore's explicit '**/' prefixes.
 #
-# Two additions beyond .dockerignore, which only has to think about the Docker build
+# Additions beyond .dockerignore, which only has to think about the Docker build
 # context: eval/scripts (462M measured - a Python .venv for corpus acquisition/
-# preprocessing tooling, never touched by the Dockerfile or the running service) and
-# .next (Next.js build cache under packages/web, also never built by the Dockerfile -
-# packages/web isn't part of the deployed compose stack at all yet). Both are dev-only
-# and irrelevant to the VM; leaving them in inflated a first real run from an expected
-# few MB to 444MB/9712 files before this was caught.
+# preprocessing tooling, never touched by any Dockerfile or the running service) and
+# .next (Next.js build cache under packages/web - rebuilt fresh by packages/web/
+# Dockerfile every deploy, never useful to ship). Both are dev-only and irrelevant to
+# the VM; leaving them in inflated a first real run from an expected few MB to
+# 444MB/9712 files before this was caught. packages/web/out (its static export output)
+# gets the same treatment for the same reason - a stale local export should never reach
+# the VM, let alone a Docker build context.
 TAR_EXCLUDES=(
   --exclude=.git --exclude=node_modules --exclude=dist --exclude=build
-  --exclude=.next --exclude='*.tsbuildinfo' --exclude=.env --exclude='.env.*'
+  --exclude=.next --exclude=packages/web/out --exclude='*.tsbuildinfo'
+  --exclude=.env --exclude='.env.*'
   --exclude='*.token' --exclude=eval/data --exclude=eval/splits/test.manifest.jsonl
   --exclude=eval/scripts --exclude=.venv --exclude=packages/classifier/models
   --exclude=__pycache__ --exclude='*.pyc' --exclude=BUGLOG.md
@@ -126,17 +129,75 @@ tar "${TAR_EXCLUDES[@]}" -cf "$REPO_TAR" .
 TAR_FILES="$(tar -tf "$REPO_TAR" | wc -l)"
 TAR_BYTES="$(wc -c < "$REPO_TAR")"
 echo "payload: $TAR_FILES entries, $TAR_BYTES bytes"
-ssh "$HOST" "mkdir -p $REMOTE_DIR && tar xf - -C $REMOTE_DIR" < "$REPO_TAR"
+# Bug found via this deploy (packages/web §7): `tar xf -C $REMOTE_DIR` overlay-merges
+# onto whatever's already there - it never removes a file that existed in a PREVIOUS
+# deploy's payload but not this one. A file move (e.g. packages/web's dashboard
+# restructure) leaves the stale copy at its old path forever, silently, until it causes
+# a real failure (here: a leftover packages/web/src/app/keys/page.tsx built as an
+# orphan /keys route with no AdminTokenGate ancestor, since the also-stale-but-since-
+# overwritten root layout.tsx no longer provides one - "useAdminToken() called outside
+# AdminTokenGate", failing the whole build). Wipe $REMOTE_DIR before every re-extract so
+# it always matches the current payload exactly - .env/packages/service/.env are
+# regenerated in step 4 regardless, and deploy/stage2_index.json is re-scp'd in step 3,
+# so nothing here needs to survive the wipe.
+ssh "$HOST" "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR && tar xf - -C $REMOTE_DIR" < "$REPO_TAR"
 rm -f "$REPO_TAR"
 
 echo ""
-echo "== [2/6] Stage 2 index -> bind-mount path (deploy/stage2_index.json) =="
+echo "== [2/7] building & exporting the web landing page =="
+# Runs BEFORE the Caddyfile write/reload below (deliberately not just "before the
+# service build") - if the static export didn't exist yet when Caddy reloaded pointing
+# file_server at it, a first-ever deploy would serve empty-directory 404s on the whole
+# main domain for the entire window until a later step finished. Building here removes
+# that window rather than shrinking it.
+#
+# --target web-export + --output type=local extracts only the static export (see
+# packages/web/Dockerfile's final `FROM scratch` stage) - not the build stage's
+# 700MB+ node_modules (packages/service's onnxruntime-node/@huggingface deps, which
+# `npm ci` resolves regardless of whether packages/web touches them, since it validates
+# the whole workspace lockfile - see the Dockerfile's own comment). No leftover tagged
+# image or stopped container the way `docker create`+`docker cp`+`docker rm` would leave
+# on every deploy.
+ssh "$HOST" "cd $REMOTE_DIR && docker buildx build -f packages/web/Dockerfile \
+  --target web-export --build-arg NODE_OPTIONS=--max-old-space-size=2048 \
+  --build-arg NEXT_PUBLIC_ADMIN_API_URL= \
+  --output type=local,dest=/tmp/kavach-web-out ."
+# rm -rf before repopulating, not an in-place overlay merge - an overlay never deletes
+# files a since-changed export no longer produces (e.g. a removed route's old HTML
+# would stay servable indefinitely with nothing ever erroring). caddy:caddy ownership
+# confirmed as this VM's actual Caddy systemd user before relying on it here (not
+# assumed from the upstream package's documented default).
+ssh "$HOST" "sudo rm -rf /var/www/kavach-web && sudo mkdir -p /var/www/kavach-web \
+  && sudo cp -r /tmp/kavach-web-out/. /var/www/kavach-web \
+  && rm -rf /tmp/kavach-web-out \
+  && sudo chown -R caddy:caddy /var/www/kavach-web"
+ssh "$HOST" "sudo -u caddy test -r /var/www/kavach-web/index.html && echo 'caddy user can read /var/www/kavach-web: OK'"
+
+echo ""
+echo "== [3/7] Stage 2 index -> bind-mount path (deploy/stage2_index.json) =="
 ssh "$HOST" "mkdir -p $REMOTE_DIR/deploy"
 scp eval/data/stage2_index.json "$HOST:$REMOTE_DIR/deploy/stage2_index.json"
 ssh "$HOST" "ls -lh $REMOTE_DIR/deploy/stage2_index.json"
 
 echo ""
-echo "== [3/6] generating .env files on the VM (secrets injected over ssh, never logged) =="
+echo "== [4/7] generating .env files on the VM (secrets injected over ssh, never logged) =="
+# Bug found via this deploy: this step unconditionally overwrites
+# packages/service/.env every run, and (unlike MONGO_ROOT_PASSWORD above) ADMIN_TOKEN
+# previously had no reuse logic at all - a redeploy run without ADMIN_TOKEN set in the
+# calling shell silently dropped whatever was already configured, breaking the admin
+# dashboard with no warning (discovered as a live regression: /admin/keys went from a
+# working 401-on-no-token to 503 admin API not configured after an otherwise-unrelated
+# redeploy). Same reuse pattern as MONGO_ROOT_PASSWORD: if not set locally, read
+# whatever's already deployed and keep it - never printed.
+if [ -z "${ADMIN_TOKEN:-}" ]; then
+  EXISTING_ADMIN_TOKEN="$(ssh "$HOST" "grep '^ADMIN_TOKEN=' $REMOTE_DIR/packages/service/.env 2>/dev/null | cut -d= -f2-" || true)"
+  if [ -n "$EXISTING_ADMIN_TOKEN" ]; then
+    ADMIN_TOKEN="$EXISTING_ADMIN_TOKEN"
+    echo "ADMIN_TOKEN not set - reusing the value already deployed on the VM"
+  else
+    echo "ADMIN_TOKEN not set and none found already deployed - /admin/* routes will be disabled (env.ts)"
+  fi
+fi
 ssh "$HOST" "cat > $REMOTE_DIR/.env" <<EOF
 MONGO_ROOT_USERNAME=${MONGO_ROOT_USERNAME}
 MONGO_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD}
@@ -151,18 +212,53 @@ ssh "$HOST" "chmod 600 $REMOTE_DIR/.env $REMOTE_DIR/packages/service/.env"
 echo "wrote $REMOTE_DIR/.env and $REMOTE_DIR/packages/service/.env on the VM, mode 600 (values not printed here)"
 
 echo ""
-echo "== [4/6] writing Caddyfile and reloading Caddy =="
-ssh "$HOST" "sudo tee /etc/caddy/Caddyfile > /dev/null" <<EOF
+echo "== [5/7] writing Caddyfile (validated) and reloading Caddy =="
+# /health, /v1/*, /admin/* -> service container, unchanged from before this split.
+# Everything else -> the static export from step 2. Bare /admin or /v1 (no subpath)
+# fall through to the static site - every admin route is a subpath (never bare
+# /admin), so this is harmless today, but would silently lose to the API if
+# packages/web ever added a page at exactly /admin, /v1, or /health.
+ssh "$HOST" "cat > /tmp/Caddyfile.new" <<EOF
 ${DOMAIN} {
-    reverse_proxy 127.0.0.1:8787
+    handle /health {
+        reverse_proxy 127.0.0.1:8787
+    }
+    handle /v1/* {
+        reverse_proxy 127.0.0.1:8787
+    }
+    handle /admin/* {
+        reverse_proxy 127.0.0.1:8787
+    }
+    handle {
+        root * /var/www/kavach-web
+        file_server
+    }
+
+    # Site-block-level directive (not nestable inside a handle block). Only fires for
+    # errors Caddy itself raises (e.g. file_server's own "not found") - never for a
+    # response a reverse_proxy branch faithfully relayed from the service container, so
+    # a 400 kavach_blocked JSON body from Kavach is a normal proxied response, not a
+    # Caddy-level error, and cannot be intercepted here. root does not carry over from
+    # the handle block above, so it's set again. /404.html (not /404/index.html) -
+    # matches next build's actual static-export output, confirmed directly, not assumed
+    # from trailingSlash:true alone.
+    handle_errors 404 {
+        root * /var/www/kavach-web
+        rewrite * /404.html
+        file_server
+    }
 }
 EOF
-ssh "$HOST" "sudo systemctl reload caddy || sudo systemctl restart caddy"
+ssh "$HOST" "caddy validate --config /tmp/Caddyfile.new --adapter caddyfile"
+ssh "$HOST" "sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak 2>/dev/null; \
+  sudo mv /tmp/Caddyfile.new /etc/caddy/Caddyfile && \
+  sudo systemctl reload caddy || sudo systemctl restart caddy"
 echo "If DuckDNS wasn't pointed at the static IP yet, cert issuance will fail here -"
 echo "check: ssh $HOST sudo journalctl -u caddy --no-pager -n 50"
+echo "Rollback if needed: ssh $HOST \"sudo cp /etc/caddy/Caddyfile.bak /etc/caddy/Caddyfile && sudo systemctl reload caddy\""
 
 echo ""
-echo "== [5/6] building the service image (memory-capped, before compose up) =="
+echo "== [6/7] building the service image (memory-capped, before compose up) =="
 # Deliberately a standalone build, not 'up --build': nothing else is competing for
 # RAM yet (mongo/redis/service aren't running), and NODE_OPTIONS only needs to apply
 # to this build, not the running container (see Dockerfile's ARG/ENV and
@@ -179,7 +275,7 @@ if ! ssh "$HOST" "cd $REMOTE_DIR && NODE_OPTIONS=--max-old-space-size=2048 docke
 fi
 
 echo ""
-echo "== [6/6] docker compose up -d =="
+echo "== [7/7] docker compose up -d =="
 ssh "$HOST" "cd $REMOTE_DIR && docker compose -f docker-compose.yml up -d"
 ssh "$HOST" "docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'"
 

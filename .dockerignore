@@ -32,6 +32,10 @@ eval/splits/test.manifest.jsonl
 **/dist/
 **/build/
 **/*.tsbuildinfo
+# packages/web's static export (next.config.mjs output:'export') - always rebuilt
+# fresh inside packages/web/Dockerfile, same reasoning as dist/ above. Root-level only
+# (this path doesn't recur at other depths), so a bare pattern is correct here.
+packages/web/out/
 
 # Python sidecar - not containerized this phase (Stage 3 measured, not deployed)
 packages/classifier/.venv/

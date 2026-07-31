@@ -658,3 +658,81 @@ Findings surfaced during staging:
   shaped for both pages.
 
 Not yet run: the actual recording (manual, by the user).
+
+## §7 — serving packages/web on the live domain (run, all verification passing)
+
+Planned in full before any file changed (`ExitPlanMode`, revised once on review —
+`handle_errors` was initially nested inside a `handle` block, which is invalid Caddy
+syntax, and the 404 rewrite target was assumed rather than checked against the real
+`next build` export output; both corrected before implementation started). Full plan:
+`packages/web/next.config.mjs` (`output:'export'`, `trailingSlash:true`),
+`packages/web/Dockerfile` (build stage mirrors `packages/service/Dockerfile`'s
+manifest-then-source split byte-for-byte; a `FROM scratch` final stage holds only the
+static export for a targeted `docker buildx build --output type=local` extraction),
+`deploy/03-deploy.sh` (new `[2/7]` web build+export step, inserted *before* the
+Caddyfile write specifically so a first-ever deploy is never caught with `file_server`
+pointing at an empty directory), and the Caddyfile path split (`/health`, `/v1/*`,
+`/admin/*` → `reverse_proxy`, everything else → `file_server`, `handle_errors 404` for
+a custom 404 page) — see `deploy/PHASE7_RUNBOOK.md` §5 for the shipped content.
+
+**Pre-flight checks (done before writing any code, not assumed):** Caddy's actual
+systemd `User`/`Group` on this VM (`caddy`/`caddy`, matched the plan's assumption) and
+`docker buildx version` (present, `v0.36.0`).
+
+**Two real bugs found and fixed during implementation** (both `deploy/03-deploy.sh`,
+neither in Caddy or `packages/web` itself — full detail in
+`deploy/PHASE7_RUNBOOK.md` §5):
+1. `tar xf -C $REMOTE_DIR` overlay-merges, never deletes. A file moved in the prior
+   session (`packages/web`'s dashboard restructure, `keys/page.tsx` →
+   `dashboard/keys/page.tsx`) left the stale copy live on the VM at its old path,
+   failing the very first web build attempt: `useAdminToken() called outside
+   AdminTokenGate` on an orphan `/keys` route (the also-stale-but-since-overwritten
+   root `layout.tsx` no longer wrapped it in the gate). Confirmed directly (`find` on
+   the VM showed both `keys/page.tsx` and `dashboard/keys/page.tsx` present) before
+   fixing, not assumed. Fixed: `rm -rf $REMOTE_DIR` before every re-extract.
+2. `ADMIN_TOKEN` had no reuse-from-VM logic (unlike `MONGO_ROOT_PASSWORD`, which
+   already had this exact pattern). Redeploying without it set in the calling shell
+   silently regenerated `packages/service/.env` without it — caught live via the
+   verification checklist's baseline diff (`/admin/keys`: `401 invalid or missing
+   admin token` → `503 admin API not configured`), not missed. Fixed with the same
+   reuse-from-VM pattern `MONGO_ROOT_PASSWORD` uses; a fresh token was generated to
+   restore service (the old one's value was inaccessible - never displayed by the
+   assistant in this session per its secret-handling constraint - and operationally
+   gone regardless, since the container had already recreated without it). Anyone with
+   the previous token needs to re-fetch the new one the same way as before.
+
+**Verification (12 items from the plan, all run, all passing):**
+- `caddy validate` passed before the new config ever touched `/etc/caddy/Caddyfile`.
+- `deploy/04-smoke.sh` re-run **unmodified** — direct/proxied parity both `200`
+  (non-streaming; streaming hit Gemini quota on both sides identically, not a routing
+  issue), blocked-through-gateway `400 kavach_blocked`, raw-upstream not blocked.
+  Zero `/v1` regression.
+- `/health` and `/admin/keys` diffed byte-for-byte against pre-change baselines (the
+  admin-token bug above was caught exactly this way).
+- All 4 web routes (`/`, `/dashboard/`, `/dashboard/review/`, `/dashboard/keys/`)
+  `200`, confirmed served by `file_server` via `ETag`/`Last-Modified` headers (Fastify
+  never sends these).
+- `/dashboard` (no trailing slash) → `308` → `/dashboard/`, resolves `200`.
+- Bare `/admin` and bare `/v1` (no subpath) fall through to the static site's own
+  custom 404 — confirmed intentional, documented in the Caddyfile itself.
+- `/nope` (genuinely nonexistent) → `404` status **and** the custom page body (title
+  "Kavach — LLM Security Gateway", not Caddy's bare default error text) — proves
+  `handle_errors` actually fires and serves the right file, not just that it validates.
+- The same blocked `/v1` request, pre- vs post-change: JSON body byte-identical,
+  `400` both times — direct proof `handle_errors` does not intercept a
+  reverse_proxy-relayed error response, not an assumption from reading Caddy's docs.
+- `sudo -u caddy test -r /var/www/kavach-web/index.html` passed inline during deploy
+  (not discovered reactively via a live 403).
+- `docker images`/`docker ps -a` on the VM afterward: no leftover `kavach-web-export`
+  image or stopped container — `--output type=local` left nothing behind, as intended
+  over `docker create`/`docker cp`/`docker rm`.
+- **`npm ci` layer cache-sharing, the plan's one unverified prediction: confirmed
+  hit.** Both the web build and the (separately-invoked) service build showed `RUN npm
+  ci` as `CACHED` in the same deploy run - the ~778MB workspace install (`onnxruntime-
+  node` 211MB, `@huggingface` 58MB, neither ever touched by `packages/web`) cost near-
+  zero marginal time on top of the already-happening service build, exactly as
+  predicted. The scoped-install fallback documented in the plan was not needed.
+
+`https://kavach-ayush.duckdns.org/` now serves the landing page live;
+`https://kavach-ayush.duckdns.org/dashboard` serves the admin dashboard;
+`/health`, `/v1/*`, `/admin/*` are unchanged.

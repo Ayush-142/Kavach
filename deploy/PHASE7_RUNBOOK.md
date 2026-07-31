@@ -463,17 +463,58 @@ both halves of this step.
   the default sensitivity. Also correct, documented behavior, also the wrong key for
   this specific purpose. `04-smoke.sh` seeds `--sensitivity=strict` for its demo key.
 
-## 5. Caddy / TLS routing
+## 5. Caddy / TLS routing — serving packages/web (run, see eval/PHASE7_RESULTS.md §7)
 
-Handled by `deploy/03-deploy.sh` step 4, not a manual edit — Caddy is ours alone on
-this VM (§0b), no other team's services to coordinate with, so the Caddyfile is
-scripted rather than hand-edited. Its content (`$DOMAIN` from the script's env):
+Handled by `deploy/03-deploy.sh` step `[5/7]`, not a manual edit — Caddy is ours alone
+on this VM (§0b), no other team's services to coordinate with, so the Caddyfile is
+scripted rather than hand-edited, written to a temp path, **validated** (`caddy
+validate`) before ever touching `/etc/caddy/Caddyfile`, and swapped in only if valid.
+A `.bak` of whatever was live is refreshed on every run, giving a one-line rollback:
+```
+ssh <host> "sudo cp /etc/caddy/Caddyfile.bak /etc/caddy/Caddyfile && sudo systemctl reload caddy"
+```
+
+Content (`$DOMAIN` from the script's env) splits by path — `/health`, `/v1/*`,
+`/admin/*` still `reverse_proxy 127.0.0.1:8787` exactly as before; everything else is
+served as static files (`packages/web`'s Next.js static export, `output:'export'`,
+built on the VM by `packages/web/Dockerfile` in step `[2/7]` and landed at
+`/var/www/kavach-web` — no new container, no Node runtime on the VM at request time,
+see `packages/web/Dockerfile`'s own comments for why a `FROM scratch` export stage +
+`docker buildx build --output type=local` rather than `docker create`/`docker cp`):
 ```
 <subdomain>.duckdns.org {
-    reverse_proxy 127.0.0.1:8787
+    handle /health { reverse_proxy 127.0.0.1:8787 }
+    handle /v1/* { reverse_proxy 127.0.0.1:8787 }
+    handle /admin/* { reverse_proxy 127.0.0.1:8787 }
+    handle {
+        root * /var/www/kavach-web
+        file_server
+    }
+    handle_errors 404 {
+        root * /var/www/kavach-web
+        rewrite * /404.html
+        file_server
+    }
 }
 ```
-The script writes this to `/etc/caddy/Caddyfile` and reloads the systemd service.
+`handle_errors` is a site-block-level directive (not nestable inside `handle`) and only
+fires for errors Caddy itself raises (e.g. `file_server`'s own "not found") — a
+`400 kavach_blocked` body faithfully relayed by a `reverse_proxy` branch is a normal
+proxied response, not a Caddy-level error, and is never touched by it. Verified live,
+not just asserted from the docs: a pre/post diff of the exact same blocked `/v1`
+request came back byte-identical.
+
+**Two bugs found and fixed while shipping this** (both in `deploy/03-deploy.sh`, not
+Caddy itself): (1) `tar xf -C $REMOTE_DIR` overlay-merges rather than replacing — a
+file moved in a prior session (`packages/web`'s dashboard restructure) left a stale
+copy at its old path on the VM, which broke the web build (`useAdminToken() called
+outside AdminTokenGate`, an orphan `/keys` route using the old, no-longer-gated
+layout). Fixed: `rm -rf $REMOTE_DIR` before every re-extract. (2) `ADMIN_TOKEN` had no
+reuse logic (unlike `MONGO_ROOT_PASSWORD`) — a redeploy run without it set in the
+calling shell silently dropped whatever was already configured, breaking the admin
+dashboard (`/admin/keys`: `401` → `503 admin API not configured`) with no warning.
+Fixed with the same reuse-from-VM pattern `MONGO_ROOT_PASSWORD` already used.
+
 Confirm TLS issuance (Let's Encrypt, automatic via Caddy) succeeded — a certificate
 line in `sudo journalctl -u caddy --no-pager -n 50` on the VM — before running §4. If
 DuckDNS wasn't pointed at the static IP before this ran, issuance fails; re-run
