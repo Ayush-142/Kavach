@@ -15,6 +15,12 @@
 FROM node:24-slim AS build
 WORKDIR /app
 
+# Deploy-time memory cap for npm ci/tsc on constrained VMs (deploy/03-deploy.sh passes
+# --max-old-space-size on an e2-medium's 4GB). Empty ARG default -> empty ENV -> no
+# effect on local/dev builds that don't pass --build-arg.
+ARG NODE_OPTIONS
+ENV NODE_OPTIONS=$NODE_OPTIONS
+
 # Install across the whole workspace first, from manifests only - this layer is
 # cached independently of source changes.
 COPY package.json package-lock.json ./
@@ -35,6 +41,19 @@ RUN npm run build -w packages/core \
  && npm run build -w eval/harness \
  && npm run build -w packages/service \
  && npm prune --omit=dev
+
+# Phase 7 fix: a fresh (never-locally-warmed) container failed Stage 2's startup hash
+# check even though the model downloaded fine at runtime - a path bug in
+# weightsSha256() (see embedder.ts's weightsFilePath() doc comment), only masked in
+# local dev by a stale leftover file. Rather than rely on a runtime download at all
+# (which also means a real dependency on huggingface.co being reachable from the
+# deploy host, every cold start), bake the exact pinned artifact in at build time,
+# sha256-verified against the same hash stage2Runtime.ts checks at startup - the build
+# fails outright on a mismatch rather than shipping an unverified model. Layout mirrors
+# transformers.js's own revision-scoped cache path, so the runtime pipeline() call
+# finds it as a normal cache hit, no code change needed there. ~+22MB image size
+# (measured: config/tokenizer/weights files for this one pinned model).
+RUN node packages/service/scripts/bake-embedding-model.mjs node_modules/@huggingface/transformers/.cache
 
 FROM node:24-slim AS runtime
 WORKDIR /app

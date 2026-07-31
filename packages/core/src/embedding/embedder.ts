@@ -23,6 +23,23 @@ export const EMBEDDING_DIM = 384;
  * QUANTIZATION above ever changes. */
 const WEIGHTS_RELATIVE_PATH = path.join("onnx", "model_quantized.onnx");
 
+/**
+ * Phase 7 deployment bug, found via a fresh (never-locally-warmed) container: mirrors
+ * transformers.js's own cache-key layout, not an assumption. Its source
+ * (dist/transformers.js, the getCache/getModelFile path) keys the cache as
+ * `revision === "main" ? requestURL : pathJoin(modelId, revision, filename)` - since
+ * MODEL_REVISION here is a pinned commit, not "main", the actual on-disk path always
+ * has the revision segment. A prior version of this function omitted it and only
+ * "worked" in local dev because of a stale flat-layout `<cacheDir>/<modelId>/onnx/...`
+ * copy left over from before revision pinning was added - pipeline() itself loaded
+ * fine (using the correct revision-scoped path internally), but this function read a
+ * different, incidentally-present file. On a fresh container with no such leftover,
+ * that surfaces as ENOENT even though the model loaded successfully.
+ */
+export function weightsFilePath(cacheDir: string, modelId: string, revision: string): string {
+  return path.join(cacheDir, modelId, revision, WEIGHTS_RELATIVE_PATH);
+}
+
 export interface Embedder {
   readonly modelId: string;
   readonly modelRevision: string;
@@ -79,7 +96,7 @@ async function buildEmbedder(): Promise<Embedder> {
       if (!env.cacheDir) {
         throw new Error("@huggingface/transformers env.cacheDir is unset - cannot locate weights file to hash");
       }
-      const filePath = path.join(env.cacheDir, MODEL_ID, WEIGHTS_RELATIVE_PATH);
+      const filePath = weightsFilePath(env.cacheDir, MODEL_ID, MODEL_REVISION);
       const buf = await readFile(filePath);
       return createHash("sha256").update(buf).digest("hex");
     },

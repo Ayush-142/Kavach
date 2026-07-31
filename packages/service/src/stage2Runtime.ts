@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { loadEmbedder, type Stage2Index } from "@kavach/core";
+import { loadEmbedder, type Embedder, type Stage2Index } from "@kavach/core";
 import type { Stage2Runtime } from "./cascade.js";
 import { ENV } from "./env.js";
 
@@ -32,14 +32,20 @@ let runtime: Promise<Stage2Runtime | null> | undefined;
  * back to Stage-1-only via cascade.ts's `stage2: null` path; fail-closed is server.ts's
  * job).
  */
-export function loadStage2Runtime(): Promise<Stage2Runtime | null> {
-  if (!runtime) runtime = buildRuntime();
+export function loadStage2Runtime(embedderLoader: () => Promise<Embedder> = loadEmbedder): Promise<Stage2Runtime | null> {
+  if (!runtime) runtime = buildRuntime(embedderLoader);
   return runtime;
 }
 
-async function buildRuntime(): Promise<Stage2Runtime | null> {
+/** Test-only: forces the next loadStage2Runtime() call to rebuild (mirrors
+ * @kavach/core's resetEmbedderCacheForTests()). */
+export function resetStage2RuntimeCacheForTests(): void {
+  runtime = undefined;
+}
+
+async function buildRuntime(embedderLoader: () => Promise<Embedder>): Promise<Stage2Runtime | null> {
   try {
-    const embedder = await loadEmbedder();
+    const embedder = await embedderLoader();
     const index = JSON.parse(readFileSync(INDEX_PATH, "utf-8")) as Stage2Index;
     const runtimeWeightsSha256 = await embedder.weightsSha256();
     if (index.metadata.weightsSha256 !== runtimeWeightsSha256) {

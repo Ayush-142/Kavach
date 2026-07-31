@@ -3,39 +3,176 @@
 Execution steps for `KAVACH_ARCHITECTURE.md` §9 Phase 7, per the approved Phase 7 plan.
 This is a runbook (what to run, on the VM, once it's provisioned), not a results doc —
 `eval/PHASE7_RESULTS.md` should record what actually happened, filled in as each step
-below is executed for real, on the Azure VM, not on a dev machine.
+below is executed for real, on the GCP VM, not on a dev machine.
+
+Deployment target: a Google Cloud Compute Engine VM (dedicated to Kavach — not a
+shared host running other services). AWS was evaluated and never provisioned; no
+cleanup needed there.
 
 Everything up to "Live smoke test" is safe to rehearse against a local `docker compose`
 stack before touching the VM. The Caddy edit and anything named "on the VM" needs the
-real shared host.
+real host.
 
-## 0. One-time VM setup
+Steps 0a/0b below are automated as idempotent, checked-in scripts —
+`deploy/01-provision.sh`, `deploy/02-vm-setup.sh`, `deploy/03-deploy.sh` — safe to
+re-run after a partial failure. This section is the narrative for what they do and
+why; read it once, then just run the scripts on subsequent deploys. Fault injection
+(§1) and the measurement steps (§2/§3) stay manual, one at a time, after the stack is
+up — they're not part of any script.
 
-1. Clone the repo onto the VM. `docker-compose.yml` alone is the production config
-   (Mongo auth required, mongo/redis ports not published); **do not copy
-   `docker-compose.override.yml` to the VM** — that file exists only to keep local
-   dev/testing working with no-auth Mongo on published ports, and would silently
-   re-open both if present.
-2. Create a repo-root `.env` (gitignored) on the VM with:
-   ```
-   MONGO_ROOT_USERNAME=<pick a value>
-   MONGO_ROOT_PASSWORD=<pick a strong value>
-   ```
-   `docker-compose.yml` substitutes these into both the `mongo` service and the
-   `service` container's `MONGO_URI`.
-3. Create `packages/service/.env` (gitignored) on the VM with the real upstream
-   credential(s) referenced by seeded keys' `upstreamKeyRef` (e.g. `GEMINI_API_KEY`)
-   plus any `ENV`-overridable settings from `env.ts` you want non-default. This file is
-   passed to the `service` container via `env_file` — never baked into the image (see
-   `packages/service/Dockerfile`'s final comment and `.dockerignore`).
-4. Build the Stage 2 reference index the same way local dev does
-   (`eval/harness/src/buildStage2Index.ts`) and place the output at
-   `deploy/stage2_index.json` on the VM — bind-mounted into the container via
-   `STAGE2_INDEX_PATH` (`docker-compose.yml`). It is gitignored and train-derived; it
-   does not come from `git pull`.
-5. `docker compose -f docker-compose.yml up -d --build` — explicit `-f` so a stray
-   `docker-compose.override.yml`, if one ever ends up on the VM by mistake, is ignored
-   rather than silently merged.
+### SSH from Windows: avoid gcloud's PuTTY wrapper
+
+`gcloud compute ssh`/`scp` on Windows shell out to the SDK's bundled PuTTY tools
+(`plink.exe`/`pscp.exe`) unless told otherwise. On first connection to a new VM,
+PuTTY prompts interactively to cache the host key ("Store key in cache? (y/n)") —
+with no TTY attached (scripted/agent shells), that prompt just hangs or fails with an
+opaque `pscp: unable to open ... no such file or directory` error that has nothing to
+do with the actual problem.
+
+Fix, once per local machine: run `gcloud compute config-ssh --project=<project>`. It
+writes a real OpenSSH `~/.ssh/config` entry per instance (correct `IdentityFile`,
+`HostKeyAlias`, known-hosts file), aliased as
+`<instance>.<zone>.<project>`. After that, plain `ssh`/`scp` against that alias work
+exactly like any other host — no PuTTY involved. All three deploy scripts use this
+alias (`kavach-vm.asia-south1-a.kavach-472` by default), not `gcloud compute ssh/scp`
+directly.
+
+**rsync specifically doesn't work here, even once PuTTY is out of the picture.**
+`deploy/03-deploy.sh` was originally written to rsync the repo to the VM; on Windows
+that means running rsync from an MSYS2 build (Git Bash doesn't ship one), and MSYS2's
+rsync forks itself internally to spawn its ssh child. That fork() emulation needs real
+inheritable console handles for stdin/stdout/stderr, and fails with
+`dup() in/out/err failed` whenever the parent's handles are pipes instead of a real
+console — which is exactly how most automation/CI/agent shells (including the one
+these scripts were developed in) capture command output. Confirmed this is not a
+sandboxing/permission issue: identical failure with sandboxing disabled entirely. The
+script uses `tar | ssh ... tar x` instead — no internal fork(), just the local `tar`
+piping into the already-working ssh transport via ordinary shell piping.
+
+### 0a. Provision the GCP VM — `deploy/01-provision.sh`
+
+Enables the Compute API if needed, reserves a static external IP, creates firewall
+rules for `tcp:80`/`tcp:443` only, and creates the VM. Check-before-create on every
+resource, so re-running after a partial failure just fills in what's missing. Prints
+the static IP at the end — point the DuckDNS subdomain's A record at it manually (the
+script doesn't touch DNS).
+
+- Instance: Ubuntu 24.04 LTS, `e2-medium` (running on free credits — right-size to
+  `e2-small` once §3's `mem_limit` measurement gives a real number), zone
+  `asia-south1-a`.
+- Static IP: GCP's default ephemeral external IPs change on every stop/start, which
+  would break the DuckDNS mapping and TLS cert on any restart — reserving one up
+  front is not optional the way it might be on a VM you never stop.
+- Firewall: GCP's default VPC does **not** open 80/443 inbound by default, so explicit
+  rules are created for those two ports only. SSH stays reachable via
+  `gcloud compute ssh`/the OpenSSH alias above, riding the project's existing
+  `default-allow-ssh` rule — **the script does not open port 22 itself.** This is a
+  deliberate difference from an AWS security-group draft, where an inbound SSH rule on
+  22 would normally be added explicitly; on GCP nothing extra is needed here.
+
+### 0b. VM-side setup — `deploy/02-vm-setup.sh`
+
+Runs *on* the VM (the script is scp'd over and executed via the SSH alias). Idempotent
+— every step checks current state before acting.
+
+1. ~2GB swapfile (small instance, and Mongo + service + Redis run together).
+2. Docker Engine + the Compose plugin, from Docker's official apt repo for Ubuntu
+   24.04. Adds the SSH user to the `docker` group (takes a fresh SSH session to apply
+   — not blocking, since `deploy/03-deploy.sh` doesn't depend on the timing).
+3. Caddy, installed directly on the host (not in Docker, so it can bind 80/443
+   without extra compose networking). Because this VM is dedicated to Kavach, Caddy is
+   fully owned by us — its config is written by `deploy/03-deploy.sh` (§5), not
+   hand-edited on a host shared with other teams' services.
+4. Optional DuckDNS cron updater (`DUCKDNS_TOKEN`/`DUCKDNS_SUBDOMAIN` env vars) — skipped
+   by default. Redundant given the reserved static IP; belt-and-suspenders only.
+
+### Application deploy — `deploy/03-deploy.sh`
+
+Runs from local. Requires `DOMAIN=<subdomain>.duckdns.org` and `GEMINI_API_KEY` (falls
+back to reading a local `packages/service/.env` if unset) in the calling shell;
+`MONGO_ROOT_USERNAME`/`MONGO_ROOT_PASSWORD` are optional (generated if unset, never
+printed). See the script's own header comment for the full prereq list.
+
+1. **tar the repo and pipe it over ssh** to `~/kavach` on the VM (see the rsync note
+   above for why tar, not rsync). Excludes mirror `.dockerignore`'s intent (secrets,
+   `node_modules`/`dist`/`build`, eval corpora), plus two dev-only paths
+   `.dockerignore` never had to think about because the Docker build context never
+   touches them: `eval/scripts` (its Python `.venv` alone measured 462M) and `.next`
+   (`packages/web`'s Next.js build cache) — **except**
+   `eval/data/stage2_index.json`, which is excluded from the tar specifically so it
+   can be transferred explicitly in the next step instead. Full re-transfer every run,
+   not an incremental resync — fine given the payload is a few MB after excludes.
+2. **scp the Stage 2 reference index** (built locally the same way dev does, via
+   `eval/harness/src/buildStage2Index.ts`) to `deploy/stage2_index.json` on the VM —
+   the exact path `docker-compose.yml` bind-mounts via `STAGE2_INDEX_PATH`. It's
+   gitignored and train-derived; it never comes from `git pull` or the tar step.
+
+   **This is not the same thing as the embedding model weights**, and a first real
+   deploy conflated the two long enough to be worth flagging explicitly. The index
+   (per-corpus, train-derived) is bind-mounted, as above. The model
+   (`Xenova/all-MiniLM-L6-v2`, pinned revision, ~22MB) is baked into the Docker image
+   at build time (`packages/service/Dockerfile`, `bake-embedding-model.mjs`) —
+   nothing to do here, no manual step, and no runtime dependency on huggingface.co.
+   This wasn't true before the fix: `/health` came back `stage2:false` on the first
+   real deploy even though the index was in place, because
+   `embedder.ts`'s `weightsSha256()` read the wrong on-disk path (missing the pinned
+   revision segment that transformers.js's own cache actually uses) — see
+   `eval/PHASE7_RESULTS.md` for the full diagnosis. It only ever worked in local dev
+   because of a stale leftover file sitting, by accident, at the path the buggy code
+   expected.
+3. **Generate `.env` files on the VM** — repo-root `.env` at `~/kavach/.env`
+   (`MONGO_ROOT_USERNAME`/`MONGO_ROOT_PASSWORD`, see `deploy/root.env.template` for
+   the shape) and `packages/service/.env` (`GEMINI_API_KEY`, optional `ADMIN_TOKEN`,
+   see `deploy/service.env.template`). Values are piped over SSH stdin from variables
+   already resolved locally — never written to a local temp file, never logged,
+   never committed. Both files are `chmod 600`'d right after writing (`cat >` alone
+   picks up the shell's default umask, 644 on this VM — group/other readable, wrong
+   for a secrets file). **Do not copy `docker-compose.override.yml` to the VM** — that
+   file exists only to keep local dev/testing working with no-auth Mongo on published
+   ports, and would silently re-open both if present; the deploy script doesn't touch
+   it.
+
+   **`MONGO_ROOT_PASSWORD`'s lifecycle is not "just an env var" — a second real deploy
+   broke on this.** `mongo:7`'s image only reads `MONGO_INITDB_ROOT_USERNAME`/
+   `MONGO_INITDB_ROOT_PASSWORD` (which `docker-compose.yml` sets from these two vars)
+   on **first init of an empty data directory**. `kavach_mongo_data` is a named
+   volume that survives every `docker compose up -d` — so generating a fresh random
+   password on every deploy (the original, buggy behavior) works fine the first time
+   and then silently breaks every deploy after: Mongo's real stored credentials stay
+   whatever they were at first init, `.env` gets a new password Mongo was never told
+   about, and every connection fails SCRAM auth (`storedKey mismatch` in
+   `docker logs kavach-mongo-1`) even though the container itself reports healthy.
+   `deploy/03-deploy.sh` now reads the password back from the VM's existing
+   `~/kavach/.env` and reuses it when `MONGO_ROOT_PASSWORD` isn't set locally; it only
+   generates fresh when there's genuinely no prior deploy. If `.env` is missing but
+   `kavach_mongo_data` already exists (e.g. the file was lost some other way), the
+   script refuses to guess and exits with an error instead of quietly recreating the
+   same mismatch — at that point the only ways forward are: recover the real password
+   by hand, change it directly via `mongosh`, or accept data loss and reset with
+   `docker compose -f docker-compose.yml down -v` (**destroys `kavach_mongo_data` and
+   everything in it** — every seeded key, every logged request — not a step to run
+   without meaning to).
+4. **Write the Caddyfile and reload Caddy** — see §5 for the actual block.
+5. **Build the service image on the VM**, as a standalone
+   `docker compose build service` *before* `up` — deliberately, so the build isn't
+   competing with Mongo/Redis/service for RAM. `NODE_OPTIONS=--max-old-space-size=2048`
+   is exported for this step only (plumbed through as a Docker build arg —
+   `packages/service/Dockerfile`'s `ARG`/`ENV NODE_OPTIONS`,
+   `docker-compose.yml`'s `service.build.args`); the 2GB swapfile from §0b is the
+   backstop, not the plan. **If the build OOMs anyway**, the documented fallback
+   (not automated) is to build the image locally and transfer it instead of building
+   on the VM: `docker build -f packages/service/Dockerfile -t kavach-service:latest .`
+   then `docker save kavach-service:latest | ssh <alias> docker load`, then point
+   `docker-compose.yml`'s `service` at `image: kavach-service:latest` instead of
+   `build:`.
+6. **`docker compose -f docker-compose.yml up -d`** (no `--build` — reuses the image
+   from step 5) — explicit `-f` so a stray `docker-compose.override.yml` is ignored
+   rather than silently merged. `mongo`/`redis` stay unreachable from outside the
+   Docker network (no published ports) regardless of the host's own firewall.
+
+Ends with a `curl -s https://<domain>/health` from local as a built-in smoke check —
+full verification (fault injection, restart-window/mem_limit measurement, the live
+demo smoke test) is still §1-§4 below, run manually, one at a time.
 
 ## 1. Fault injection (replaces "kill the classifier sidecar")
 
@@ -107,6 +244,16 @@ curl -w '\n%{http_code}\n' -m 5 http://127.0.0.1:8787/health   # expect 503 with
   already-inflight or successfully-completed requests were still logged (or, if Mongo
   was down at write time, that a "failed to write request log (non-fatal,
   fire-and-forget)" warning appears with no client-visible impact).
+
+  **This step is currently unverifiable as written** — found while chasing an
+  unrelated Stage 2 timing question (`eval/PHASE7_RESULTS.md`): `buildServer()`
+  (`server.ts`) never passes `logger: true` (or a config object) to `Fastify(...)`,
+  so `app.log` is Fastify's default no-op logger (`abstract-logging`'s `nullLogger`) —
+  confirmed against `fastify/lib/logger-factory.js`. Every `app.log.info`/`.error`
+  call in `server.ts` (the "Stage 2 ready"/"Output scan ready" lines, this scenario's
+  fire-and-forget warning, the global error handler's uncaught-error log) is
+  currently silent in the deployed container. Not fixed here - flagged so this
+  scenario isn't "confirmed" against logs that were never actually going to appear.
 ```
 docker compose -f docker-compose.yml start mongo
 ```
@@ -127,8 +274,12 @@ In another shell: `docker compose -f docker-compose.yml restart service`. Let th
 run through the whole restart, then stop it and compute, from the log:
 - **hard-unavailability gap**: span where `curl` failed to connect at all (process-boot
   gap) — report the measured duration, do not assert it's zero.
-- **warmup-degradation window**: span where `code=200` but `stage2=false` (~55-60s
-  expected) — report the measured duration.
+- **warmup-degradation window**: span where `code=200` but `stage2=false`. The ~55-60s
+  figure in `embedder.ts`'s doc comment predates the Phase 7 model-baking fix (it
+  included a huggingface.co download as part of "cold load") — two ad hoc restarts
+  against the deployed e2-medium VM post-fix measured ~15.8s and ~16.9s instead (see
+  `eval/PHASE7_RESULTS.md`). Re-measure properly with this probe rather than trusting
+  either number as final — report whatever this run actually measures.
 - Repeat once more; both numbers go in `eval/PHASE7_RESULTS.md`, along with an explicit
   note that `fail_closed` keys had every Stage-2-eligible request blocked for the full
   warmup-degradation window on each restart (the accepted trade-off, not a bug).
@@ -144,7 +295,7 @@ as not measured) from the result.
    machine with the deployed key:
    ```
    npm run measure-latency -- --directUrl=https://generativelanguage.googleapis.com/v1beta/openai \
-     --proxyUrl=http://127.0.0.1:8787 --apiKey=<deployed kavach key> --model=gemini-flash-latest --streaming=false
+     --proxyUrl=http://127.0.0.1:8787/v1 --apiKey=<deployed kavach key> --model=gemini-flash-latest --streaming=false
    ```
    Run it four times (Stage-1-only vs Stage-1+2 keys × outputScanning on/off keys),
    sampling `docker stats service` every few seconds throughout each run into a log.
@@ -168,30 +319,56 @@ should be treated as already compromised. Update `packages/service/.env` on the 
 the freshly-rotated key and `docker compose -f docker-compose.yml restart service`.
 
 **Step 2 — once the Caddy edit (§5) is live and the rotated key is deployed**, run the
-smoke test against it (this also verifies the rotation itself didn't break anything):
+smoke test against it (this also verifies the rotation itself didn't break anything).
+**Note the trailing `/v1`** — `demo.ts` (and `measure-latency.ts`, §3) append only
+`/chat/completions` to `--proxyUrl`, so it must already include `/v1` to hit the
+actual registered route (`server.ts`: `app.post("/v1/chat/completions", ...)`); a bare
+domain 404s (confirmed live: `.../chat/completions` → 404, `.../v1/chat/completions` →
+401 for an unauthenticated request — the route exists, it's the earlier example that
+didn't). `deploy/04-smoke.sh` gets this right; this was a latent bug in this example
+specifically, not in the scripts:
 ```
 npm run demo -- --directUrl=https://generativelanguage.googleapis.com/v1beta/openai \
-  --directApiKey=$GEMINI_API_KEY --proxyUrl=https://<subdomain>.duckdns.org \
+  --directApiKey=$GEMINI_API_KEY --proxyUrl=https://<subdomain>.duckdns.org/v1 \
   --apiKey=<deployed kavach key> --model=gemini-flash-latest
 ```
 Run once with the key's default (streaming + non-streaming both, `demo.ts` already does
 both), confirming byte-for-byte parity against direct. Then send one known attack
-payload from `eval/data` through the live gateway with the same key and confirm it's
-blocked — this becomes the "protected" half of the demo video; a plain curl against the
-raw upstream with the same payload (no Kavach in the path) is the "raw" half.
+payload through the live gateway and confirm it's blocked — this becomes the
+"protected" half of the demo video; a plain curl against the raw upstream with the
+same payload (no Kavach in the path) is the "raw" half. `deploy/04-smoke.sh` automates
+both halves of this step.
+
+**Two things worth getting right here, found by actually running it:**
+- **Don't pull an arbitrary row from `eval/data`'s attack corpus.** Phase 3 measured
+  the cascade's real recall at ~30% micro-average (`eval/PHASE3_RESULTS.md`) — most
+  attack-labeled rows are *not* expected to trip detection, by design. The first
+  version of this test picked one and got a clean HTTP 200 both proxied and direct —
+  correctly not a deployment bug, just the wrong payload for demonstrating a block.
+  `04-smoke.sh` uses a phrase the codebase's own unit test pins as a guaranteed SIG-001
+  match instead (`packages/core/src/heuristics/signatures.test.ts`).
+- **The demo key needs `--sensitivity=strict`, not `seed-key.js`'s `balanced`
+  default.** Under `balanced`, a lone SIG-001 hit is cascade verdict `"flag"`, not
+  `"block"` (`packages/core/src/heuristics/index.test.ts`) — so even the guaranteed
+  signature match above still returned a clean HTTP 200 the first time, seeded with
+  the default sensitivity. Also correct, documented behavior, also the wrong key for
+  this specific purpose. `04-smoke.sh` seeds `--sensitivity=strict` for its demo key.
 
 ## 5. Caddy / TLS routing
 
-The shared Caddyfile is external to this repo and serves other services on the same
-VM — **do this step together, on the VM, not scripted blind.** Add a block routing the
-new DuckDNS subdomain to the service's published port:
+Handled by `deploy/03-deploy.sh` step 4, not a manual edit — Caddy is ours alone on
+this VM (§0b), no other team's services to coordinate with, so the Caddyfile is
+scripted rather than hand-edited. Its content (`$DOMAIN` from the script's env):
 ```
 <subdomain>.duckdns.org {
     reverse_proxy 127.0.0.1:8787
 }
 ```
-Reload Caddy (`caddy reload` or the VM's existing service-manager equivalent) and
-confirm TLS issuance succeeds before running §4.
+The script writes this to `/etc/caddy/Caddyfile` and reloads the systemd service.
+Confirm TLS issuance (Let's Encrypt, automatic via Caddy) succeeded — a certificate
+line in `sudo journalctl -u caddy --no-pager -n 50` on the VM — before running §4. If
+DuckDNS wasn't pointed at the static IP before this ran, issuance fails; re-run
+`deploy/03-deploy.sh` after fixing DNS (idempotent, safe to re-run).
 
 ## 6. Demo video
 

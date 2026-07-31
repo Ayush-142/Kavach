@@ -25,6 +25,11 @@ services:
     build:
       context: .
       dockerfile: packages/service/Dockerfile
+      # Deploy-time only (deploy/03-deploy.sh runs `docker compose build service` with
+      # this exported before `up`, so the memory cap applies to the build, not runtime).
+      # Empty by default - no effect on local/dev builds.
+      args:
+        NODE_OPTIONS: ${NODE_OPTIONS:-}
     depends_on:
       - mongo
       - redis
@@ -45,9 +50,9 @@ services:
       - packages/service/.env
     volumes:
       - ./deploy/stage2_index.json:/data/stage2_index.json:ro
-    # Only reachable from the VM itself - the shared Caddy reverse proxy (external to
-    # this compose file, already running on the VM for other services) targets
-    # localhost:8787, not a publicly published port.
+    # Only reachable from the VM itself - Caddy (host-installed, external to this
+    # compose file - see deploy/PHASE7_RUNBOOK.md §5) targets localhost:8787, not a
+    # publicly published port.
     ports:
       - "127.0.0.1:8787:8787"
     # PLACEHOLDER, not a measurement (Phase 7 plan §3 amendment: mem_limits must be set

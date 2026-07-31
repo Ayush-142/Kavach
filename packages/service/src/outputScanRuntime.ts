@@ -18,14 +18,20 @@ export interface OutputScanRuntime {
 
 let runtime: Promise<OutputScanRuntime | null> | undefined;
 
-export function loadOutputScanRuntime(): Promise<OutputScanRuntime | null> {
-  if (!runtime) runtime = buildRuntime();
+export function loadOutputScanRuntime(embedderLoader: () => Promise<Embedder> = loadEmbedder): Promise<OutputScanRuntime | null> {
+  if (!runtime) runtime = buildRuntime(embedderLoader);
   return runtime;
 }
 
-async function buildRuntime(): Promise<OutputScanRuntime | null> {
+/** Test-only: forces the next loadOutputScanRuntime() call to rebuild (mirrors
+ * @kavach/core's resetEmbedderCacheForTests()). */
+export function resetOutputScanRuntimeCacheForTests(): void {
+  runtime = undefined;
+}
+
+async function buildRuntime(embedderLoader: () => Promise<Embedder>): Promise<OutputScanRuntime | null> {
   try {
-    const embedder = await loadEmbedder();
+    const embedder = await embedderLoader();
     return { embedder };
   } catch (err) {
     // eslint-disable-next-line no-console
