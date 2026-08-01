@@ -1,4 +1,4 @@
-"""Train-only rule-authoring inspection tool (Phase 2 plan P1).
+"""Train-only rule-authoring inspection tool.
 
 The one sanctioned way to read attack/benign examples while writing or tuning Stage 1
 heuristic rules. Hardcodes the path to eval/data/splits/train.jsonl - there is no
@@ -11,7 +11,7 @@ Usage:
   .venv/Scripts/python.exe inspect_train.py --keyword=base64 --sample=10
   .venv/Scripts/python.exe inspect_train.py --label=benign --hard-negative --sample=10
 
-Rule-authoring checklist (added after the Phase 2 review, 2026-07-29 - see BUGLOG.md's
+Rule-authoring checklist (added 2026-07-29 - see BUGLOG.md's
 "train jbb_gcg evidence that could not exist" entry): before writing a rule's rationale
 comment citing "train evidence" for a given source, run
   --source=<source> --sample=1

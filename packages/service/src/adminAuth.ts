@@ -16,7 +16,7 @@ function constantTimeTokenEquals(a: string, b: string): boolean {
 }
 
 /**
- * Phase 6: auth for /admin/* routes only - a completely separate code path from
+ * Auth for /admin/* routes only - a completely separate code path from
  * resolveKeyConfig/hashApiKey/keysCollection (config.ts). A leaked per-key API key must
  * never satisfy this check, and the admin token must never be accepted on
  * /v1/chat/completions - registered only inside the /admin plugin scope in server.ts,

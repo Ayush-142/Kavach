@@ -13,7 +13,7 @@ export interface LogRequestInput {
   requestBodyText: string;
   responseBodyText: string;
   /**
-   * Phase 2: real cascade outcome. Defaults preserve Phase 1's exact passthrough
+   * Real cascade outcome. Defaults preserve the passthrough proxy's exact passthrough
    * behavior ("allow"/"none"/{}) for call sites that don't pass these - e.g. a key with
    * detection disabled, or the upstream-failure path where the cascade never ran -
    * so no schema migration was needed when this stopped being hardcoded.
@@ -22,19 +22,19 @@ export interface LogRequestInput {
   resolvedAtStage?: ResolvedStage;
   signals?: Record<string, unknown>;
   stage1LatencyMs?: number;
-  /** Phase 3: undefined when Stage 2 never ran (Stage 1 already resolved the request,
+  /** Undefined when Stage 2 never ran (Stage 1 already resolved the request,
    * or Stage 2 was unavailable) - same "absent, not zero" convention stage1LatencyMs
    * already established. */
   stage2LatencyMs?: number;
-  /** Phase 5: undefined when output scanning is off for this key, or the request was
+  /** Undefined when output scanning is off for this key, or the request was
    * already blocked before a response existed to scan - same "absent, not zero"
    * convention as the other per-stage latencies. */
   outputLatencyMs?: number;
-  /** Phase 6: undefined when the upstream response didn't include usage (e.g. most
+  /** Undefined when the upstream response didn't include usage (e.g. most
    * streaming responses), or the request never reached a response to parse (block /
    * upstream-failure paths). */
   usage?: UsageInfo;
-  /** Phase 6: the key's configured upstream at request time - always passed when
+  /** The key's configured upstream at request time - always passed when
    * available, independent of whether usage was captured, so the doc is queryable by
    * upstream even for requests that never produced usage. */
   upstreamBaseUrl?: string;

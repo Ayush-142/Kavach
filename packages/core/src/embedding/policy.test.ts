@@ -26,7 +26,7 @@ test("at/above the block cutoff blocks", () => {
   assert.equal(mapSimilarityToVerdict(STAGE2_SIMILARITY_CUTOFFS.balanced.block, "balanced"), "block");
 });
 
-test("cross-stage bonus (Phase 3 plan) can push a sub-flag similarity up to flag", () => {
+test("cross-stage bonus can push a sub-flag similarity up to flag", () => {
   const justBelowFlag = STAGE2_SIMILARITY_CUTOFFS.balanced.flag - STAGE2_CROSS_STAGE_BONUS / 2;
   assert.equal(mapSimilarityToVerdict(justBelowFlag, "balanced"), "allow");
   assert.equal(

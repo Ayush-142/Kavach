@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { MODEL_ID, MODEL_REVISION, weightsFilePath } from "./embedder.js";
 
 /**
- * Phase 7 deployment regression: weightsFilePath() must include the pinned revision
+ * A deployment regression: weightsFilePath() must include the pinned revision
  * segment, matching transformers.js's own cache-key layout for a non-"main" revision
  * (verified against dist/transformers.js and the on-disk cache directory - see the
  * function's own doc comment). A prior version omitted the revision segment and only

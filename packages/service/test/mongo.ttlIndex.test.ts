@@ -12,9 +12,9 @@ async function dropExistingTsInIndex(): Promise<void> {
 }
 
 /**
- * Phase 7/6: `requests` stored full request/response bodies with no retention bound.
+ * `requests` stored full request/response bodies with no retention bound.
  * Verifies the TTL index actually gets created with the configured retention window and
- * the Phase 6 partial filter (flagged requests are the review queue's reason to exist,
+ * the partial filter (flagged requests are the review queue's reason to exist,
  * so they must not expire via this index) - not just that the function doesn't throw.
  */
 before(dropExistingTsInIndex);
@@ -38,7 +38,7 @@ test("ensureRequestLogTtlIndex is idempotent (safe to call on every startup)", a
 
 test("ensureRequestLogTtlIndex migrates a pre-existing non-partial TTL index without throwing", async () => {
   await dropExistingTsInIndex();
-  // Simulates an index built by the pre-Phase-6 code (or a different retention window) -
+  // Simulates an index built by earlier code before the partial filter existed (or a different retention window) -
   // same key, different options. createIndex would throw IndexOptionsConflict (error 85)
   // if ensureRequestLogTtlIndex naively re-created without dropping first.
   await requestsCollection().createIndex({ tsIn: 1 }, { expireAfterSeconds: 3600 });

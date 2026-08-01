@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# Phase 7 (KAVACH_ARCHITECTURE.md §9): builds packages/web's static export for Caddy to
-# serve directly (deploy/03-deploy.sh, deploy/PHASE7_RUNBOOK.md §5) - no Node runtime on
+# Deployment image (KAVACH_ARCHITECTURE.md §9): builds packages/web's static export for Caddy to
+# serve directly (deploy/03-deploy.sh) - no Node runtime on
 # the VM at request time, no new compose service. Only ever built with
 # `--target web-export --output type=local`; the `build` stage is never run as a
 # container.
@@ -38,7 +38,7 @@ COPY packages/web packages/web
 ARG NEXT_PUBLIC_ADMIN_API_URL=
 ENV NEXT_PUBLIC_ADMIN_API_URL=$NEXT_PUBLIC_ADMIN_API_URL
 # Same pattern for the public /demo/scan playground - empty means same-origin
-# (`/demo/scan`), correct under the deployed Caddy path split (PHASE7_RUNBOOK.md §5).
+# (`/demo/scan`), correct under the deployed Caddy path split.
 ARG NEXT_PUBLIC_DEMO_API_URL=
 ENV NEXT_PUBLIC_DEMO_API_URL=$NEXT_PUBLIC_DEMO_API_URL
 RUN npm run build -w packages/web

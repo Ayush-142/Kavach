@@ -1,4 +1,4 @@
-# Phase 7: build context is the repo root (docker build -f packages/service/Dockerfile .).
+# Deployment: build context is the repo root (docker build -f packages/service/Dockerfile .).
 # Secrets and gitignored/large data must never enter the build context, even though the
 # Dockerfile uses selective COPY (not `COPY . .`) - this is a backstop against a future
 # edit reintroducing a bulk copy.

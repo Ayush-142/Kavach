@@ -1,12 +1,12 @@
 """Sample LMSYS-Chat-1M shard 0 (166,667 real conversations, English-filtered) down to
-a pool sized for Phase 0's benign-corpus needs: bulk benign volume, hard-negative
+a pool sized for the corpus-build / eval-harness work's benign-corpus needs: bulk benign volume, hard-negative
 mining candidates, and real assistant-turn text for output-side "clean response"
 fixtures. Extracts the first user turn (as the benign "prompt") and first assistant
 turn (as a candidate "clean response") from each sampled conversation.
 
 Deliberate, documented scoping decision (like HackAPrompt's subsample): sampling a pool
 of SAMPLE_SIZE from the 166,667-row shard, itself already 1/6 of the full 1M-conversation
-LMSYS-Chat-1M, rather than using the full shard or all 6 shards - Phase 0 needs a
+LMSYS-Chat-1M, rather than using the full shard or all 6 shards - the corpus-build / eval-harness work needs a
 realistic, sizeable benign pool (thousands), not maximum possible volume.
 
 Run: .venv/Scripts/python.exe sample_lmsys.py

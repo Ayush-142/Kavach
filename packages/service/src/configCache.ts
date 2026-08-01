@@ -13,8 +13,8 @@
  *
  * Staleness tradeoff (documented, not hidden - see KAVACH_ARCHITECTURE.md §7): a
  * revoked or modified key remains honored for up to TTL seconds after the change.
- * Operators running fail-closed can lower TTL at a latency cost. Phase 6's management
- * UI should get an explicit invalidation path so key edits don't have to wait out the TTL.
+ * Operators running fail-closed can lower TTL at a latency cost. The management UI
+ * should get an explicit invalidation path so key edits don't have to wait out the TTL.
  */
 
 export interface CacheEntry<T> {
@@ -41,7 +41,7 @@ export class TtlCache<T> {
     this.store.set(key, { value, expiresAt: Date.now() + this.ttlMs });
   }
 
-  /** Phase 6: single-entry invalidation for the admin PATCH route - lets a key edit take
+  /** Single-entry invalidation for the admin PATCH route - lets a key edit take
    * effect immediately instead of waiting out the TTL (KAVACH_ARCHITECTURE.md §7's
    * explicit ask). Deliberately narrower than clear() below: an admin edit to one key
    * should not evict every other key's still-valid cache entry. */

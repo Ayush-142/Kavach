@@ -2,8 +2,8 @@
 
 Serving-path tokenization deliberately uses the lean `tokenizers` library
 (Tokenizer.from_file) rather than transformers.AutoTokenizer, matching a
-real production-lean sidecar. This is exactly the split C2 (Phase 4 plan)
-checks for tokenizer parity against: AutoTokenizer is the reference/
+real production-lean sidecar. This is exactly the split check_tokenizer_parity.py
+checks tokenizer parity against: AutoTokenizer is the reference/
 training-time tokenization path, this is the serving path, and they must
 agree on token IDs for the served accuracy number to mean anything.
 """

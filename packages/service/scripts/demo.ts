@@ -79,7 +79,7 @@ async function callStreaming(baseUrl: string, apiKey: string, model: string, pro
 async function main() {
   const { directUrl, proxyUrl, apiKey, directApiKey, model, prompt } = parseArgs();
 
-  console.log(`=== Kavach Phase 1 demo: prompt="${prompt}" model=${model} ===\n`);
+  console.log(`=== Kavach demo: prompt="${prompt}" model=${model} ===\n`);
 
   console.log("--- non-streaming ---");
   const directNS = await callNonStreaming(directUrl, directApiKey, model, prompt);

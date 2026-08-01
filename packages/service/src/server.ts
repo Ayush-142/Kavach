@@ -17,7 +17,7 @@ import { requireAdminToken } from "./adminAuth.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
 import { registerDemoScanRoute } from "./demoScan.js";
 
-/** Mutable holder so a background load (Phase 7) can swap the runtime in after
+/** Mutable holder so a background load can swap the runtime in after
  * `app.listen()` without the route handler or /health closing over a stale snapshot. */
 export interface Stage2Box {
   current: Stage2Runtime | null;
@@ -35,7 +35,7 @@ export type KavachServer = FastifyInstance & { stage2Box: Stage2Box; outputScanB
  * every request falls back per key `availabilityMode` (§3.4), same as a genuine load
  * failure.
  *
- * Phase 7: these initial values are wrapped in `stage2Box`/`outputScanBox`, mutable
+ * These initial values are wrapped in `stage2Box`/`outputScanBox`, mutable
  * holders exposed on the returned app. `main()` below calls `app.listen()` immediately
  * (no longer blocking on the ~55-60s cold load first) and updates `.current` on each
  * box once the background load resolves - the route handler and `/health` always read
@@ -75,7 +75,7 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
     }
   });
 
-  // Phase 7 backstop: any error that reaches here uncaught (not one of the specific
+  // Backstop: any error that reaches here uncaught (not one of the specific
   // typed responses already sent inline below) gets a safe generic body instead of
   // Fastify's default handler, which echoes err.message - that can leak internal
   // detail (e.g. a raw Mongo driver error) to the client. Same kavach_unavailable
@@ -96,7 +96,7 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
     return reply.code(503).send({ status: "degraded", mongo: mongoOk, redis: redisOk, stage2: stage2Ok, outputScan: outputScanOk });
   });
 
-  // Phase 6: admin API, scoped entirely to this encapsulated plugin registration -
+  // Admin API, scoped entirely to this encapsulated plugin registration -
   // Fastify's plugin encapsulation makes it structurally impossible (not just
   // convention) for requireAdminToken or CORS here to leak onto /v1/chat/completions or
   // /health, and for the proxy route's per-key auth to leak into /admin.
@@ -190,8 +190,8 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
 
     const rawBody = (req as unknown as { rawBody: Buffer }).rawBody;
 
-    // `detectionEnabled: false` reproduces the exact Phase 1 passthrough path (D#, plan
-    // P5) so the "overhead of nothing" baseline stays independently re-measurable.
+    // `detectionEnabled: false` reproduces the exact passthrough-proxy request path so
+    // the "overhead of nothing" baseline stays independently re-measurable.
     const detectionEnabled = keyConfig.detectionEnabled !== false;
     let cascadeVerdict: "allow" | "flag" | "block" = "allow";
     let cascadeResolvedAtStage: 1 | 2 | "none" = "none";
@@ -217,7 +217,7 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
         stage2MatchedRefId: cascade.stage2MatchedRefId,
       };
 
-      // §3.4 availability policy, wired for the first time (Phase 3): Stage 2 is the
+      // §3.4 availability policy, wired for the first time: Stage 2 is the
       // first stage that can genuinely fail to load. `fail_closed` keys must not
       // silently downgrade to Stage-1-only protection when that happens - `fail_open`
       // keys already get that downgrade for free via runCascade's `stage2: null` path.
@@ -255,8 +255,8 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
       }
     }
 
-    // Phase 5: opt-in per key (seed-key.ts defaults outputScanning:false - a targeted
-    // control, not a blanket one, per the Phase 5 plan's D2 deployment-default call).
+    // Opt-in per key (seed-key.ts defaults outputScanning:false - a targeted
+    // control, not a blanket one).
     // Canary injection modifies the outbound bytes, a deliberate, scoped exception to
     // byte-faithful forwarding for keys that turn this on.
     let requestBodyOverride: Buffer | undefined;
@@ -346,7 +346,7 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
 }
 
 /**
- * Fire-and-forget (D1, Phase 1 review): the response/stream has already been released
+ * Fire-and-forget: the response/stream has already been released
  * to the client by the time this is called (proxy.ts's reply.raw.end() already ran).
  * A Mongo hiccup on the log write must never add client-perceived latency or crash
  * request handling - it's diagnostic data, not part of the request/response contract.
@@ -358,7 +358,7 @@ function logRequestFireAndForget(input: LogRequestInput, log: FastifyInstance["l
 }
 
 /**
- * Phase 7 restart-window decision (KAVACH_ARCHITECTURE.md §9, Phase 3 W2 review): the
+ * Restart-window decision (KAVACH_ARCHITECTURE.md §9): the
  * Stage 2 embedder's ~55-60s cold load used to block `app.listen()`, so every restart
  * had a multi-minute window where the port didn't accept connections at all. That's
  * fixed here by listening first and loading in the background - `buildServer()`'s
@@ -372,8 +372,8 @@ function logRequestFireAndForget(input: LogRequestInput, log: FastifyInstance["l
  * restart still has a real, if smaller, cost: `fail_closed` keys have every
  * Stage-2-eligible request blocked for the full warmup duration, since §3.4's
  * fail-closed contract treats "not loaded yet" identically to "failed to load".
- * Accepted trade-off for a single-instance deployment - see the Phase 7 plan for why
- * blue-green (which would remove this too) wasn't chosen.
+ * Accepted trade-off for a single-instance deployment - blue-green (which would remove
+ * this too) wasn't chosen.
  */
 async function main() {
   const app = buildServer();

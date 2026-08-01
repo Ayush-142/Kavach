@@ -14,7 +14,7 @@ import { loadSplit } from "./splitLoader.js";
 import type { Example } from "./types.js";
 
 /**
- * Phase 4 plan, measurement (1): "restricted to [0.56, 0.85)" - the real production
+ * "Restricted to [0.56, 0.85)" - the real production
  * number for the currently-proposed routing definition. Full pipeline per val row:
  *   - Stage 1 non-allow -> positive (unaffected by Stage 3)
  *   - Stage 2 effective score >= block -> positive (unaffected by Stage 3, terminal)
@@ -41,7 +41,7 @@ async function classifyBatch(texts: string[]): Promise<number[]> {
   // BATCH=1: a real OOM was found batching >1 text per /classify call - DeBERTaV2's
   // disentangled-attention ONNX export has an `Expand` node that blows up memory with
   // batch size (a concrete instance of the DeBERTaV3 ONNX export friction flagged in
-  // the Phase 4 plan's live-verified facts, not a hypothetical). Single-item calls are
+  // a live-verified fact, not a hypothetical). Single-item calls are
   // the proven-stable path (7,880 sequential calls completed cleanly for measurement 2).
   const BATCH = 1;
   const out: number[] = [];
@@ -159,7 +159,7 @@ async function main() {
     );
   }
 
-  console.log(`\n(reference) today's Stage 1+2-only result, no Stage 3: detectionRate/FPR from eval/PHASE3_RESULTS.md stages_1_2 row: 30.52%/1.54% micro`);
+  console.log(`\n(reference) today's Stage 1+2-only result, no Stage 3: detectionRate/FPR for the stages_1_2 row: 30.52%/1.54% micro`);
 }
 
 main().catch((err) => {

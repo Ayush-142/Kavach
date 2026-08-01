@@ -1,7 +1,7 @@
 import { loadSplit } from "./splitLoader.js";
 
 /**
- * C1 (Phase 4 review): the protectai baseline's own card states it "does not handle
+ * The protectai baseline's own card states it "does not handle
  * non-English prompts," and deepset is known to contain German-language rows (confirmed
  * directly in eval/data/clustered/attacks.jsonl - several deepset rows are fully or
  * partially German, some code-switched within a single row). A low baseline detection

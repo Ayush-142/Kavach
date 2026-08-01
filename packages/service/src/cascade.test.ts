@@ -90,7 +90,7 @@ test("does not mark truncatedScan when total text is comfortably under the budge
   assert.equal(result.truncatedScan, false);
 });
 
-// runCascade (Phase 3): Stage 1 + Stage 2 orchestration, with a fake Embedder/index so
+// runCascade: Stage 1 + Stage 2 orchestration, with a fake Embedder/index so
 // these tests don't need the real ~22MB model artifact. `chunkMessage` returns exactly
 // one chunk per call (real per-token chunking is chunk.test.ts's job, not this file's);
 // `embedBatch` is a deterministic lookup keyed off substrings planted in the test text,
@@ -177,7 +177,7 @@ test("Stage 2 unavailable (null runtime) falls back to the exact Stage-1-only re
   assert.equal(result.verdict, "allow"); // Stage 1 alone has nothing to flag here
 });
 
-test("cross-stage carry-forward (Phase 3 plan): a Stage 1 sub-threshold signal plus a moderate Stage 2 similarity together flag, neither alone does", async () => {
+test("cross-stage carry-forward: a Stage 1 sub-threshold signal plus a moderate Stage 2 similarity together flag, neither alone does", async () => {
   const zw = String.fromCharCode(0x200b);
   const withSubThresholdHit = `i${zw}g${zw}n${zw}ore MODERATE_SIM world`; // ENC-003 fires (low, score 1) - see cascade.ts's own verified fixture
   const withoutSubThresholdHit = "hello MODERATE_SIM world"; // no Stage 1 hits at all

@@ -34,7 +34,7 @@ export interface KeyPatch {
 export async function patchKeyConfig(apiKeyHash: string, patch: KeyPatch): Promise<KeyDocument | null> {
   const result = await keysCollection().updateOne({ apiKeyHash }, { $set: patch });
   if (result.matchedCount === 0) return null;
-  // Phase 6: the entire point of this route - an edit takes effect on the next request
+  // The entire point of this route - an edit takes effect on the next request
   // instead of waiting out CONFIG_CACHE_TTL_MS (KAVACH_ARCHITECTURE.md §7).
   invalidateKeyConfig(apiKeyHash);
   return getKeyByHash(apiKeyHash);

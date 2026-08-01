@@ -4,7 +4,7 @@ import { loadEmbedder, bestMatch, STAGE2_MAX_SCAN_CHARS_PER_MESSAGE, STAGE2_SIMI
 import { loadSplit } from "./splitLoader.js";
 
 /**
- * W1 (Phase 3 review): attribute Stage 2 false positives to the specific reference
+ * Attribute Stage 2 false positives to the specific reference
  * vectors they matched. Aggregate-only over val (per-example matchedRefId + a boolean
  * FP flag, never individual val row *text*, per P1) - the reference vector text itself
  * is TRAIN content, legitimate to print freely for diagnosis (P1 only restricts

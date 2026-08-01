@@ -6,7 +6,7 @@ import { loadSplit } from "./splitLoader.js";
 import { percentile } from "./metrics.js";
 
 /**
- * W2 (Phase 3 review): explains the real 58.23ms p95 by capturing, per val example, the
+ * Explains the real 58.23ms p95 by capturing, per val example, the
  * chunk count AND the embedBatch call latency together - so the latency tail can be
  * attributed to "genuinely many chunks" vs "per-call overhead" vs something else.
  * Index isn't needed for this (no similarity comparison), only chunking + embedding.

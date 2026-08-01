@@ -1,12 +1,13 @@
 import { summarizeLatency } from "@kavach/eval-harness";
 
 /**
- * Phase 5 §2 TTFB before/after: same protocol as Phase 1's measure-latency.ts (warmup
- * discard, >=200 post-warmup samples, interleaved to cancel upstream jitter, per-arm
- * AND pairwise-delta framing). Compares two Kavach-proxied keys against the SAME real
- * Ollama upstream - one with outputScanning:false (live passthrough, unchanged), one
- * with outputScanning:true (buffer-then-scan) - not proxy-vs-direct like Phase 1's
- * script, but scanning-off-vs-scanning-on through the same proxy.
+ * Output-side scanning TTFB before/after: same protocol as the passthrough proxy's
+ * measure-latency.ts (warmup discard, >=200 post-warmup samples, interleaved to cancel
+ * upstream jitter, per-arm AND pairwise-delta framing). Compares two Kavach-proxied
+ * keys against the SAME real Ollama upstream - one with outputScanning:false (live
+ * passthrough, unchanged), one with outputScanning:true (buffer-then-scan) - not
+ * proxy-vs-direct like that script, but scanning-off-vs-scanning-on through the same
+ * proxy.
  *
  * Usage:
  *   npm run measure-output-scan-ttfb -- --proxyUrl=http://localhost:8787 \
@@ -57,14 +58,14 @@ async function main() {
   }
 
   console.log(
-    `=== Kavach Phase 5 output-scan TTFB measurement ===\n` +
+    `=== Kavach output-scan TTFB measurement ===\n` +
       `  protocol: warmup=${WARMUP} discarded, minSamples=${MIN_SAMPLES} post-warmup, interleaved, dev-machine (provisional)\n` +
       `  proxy=${proxyUrl} model=${model}\n`,
   );
 
   // Push every iteration unconditionally (including warmup) and let summarizeLatency
-  // do the ONE warmup discard itself, via `warmup: WARMUP` below - matching Phase 1's
-  // measure-latency.ts exactly. A real bug was found here: an earlier version of this
+  // do the ONE warmup discard itself, via `warmup: WARMUP` below - matching the
+  // passthrough proxy's measure-latency.ts exactly. A real bug was found here: an earlier version of this
   // script pre-filtered by `i >= WARMUP` before pushing AND relied on
   // summarizeLatency's own default warmup=10 discard, silently double-discarding 10
   // real samples and failing the >=MIN_SAMPLES check every time - looked at first like
@@ -99,7 +100,7 @@ async function main() {
   console.log(`  p50=${deltaStats.p50.toFixed(1)}ms p95=${deltaStats.p95.toFixed(1)}ms`);
   console.log(
     "\nThis is the real, honest cost of buffer-then-scan for outputScanning-enabled keys: TTFB regresses " +
-      "from near-immediate to roughly full-generation-time, exactly as predicted in the Phase 5 plan (§2).",
+      "from near-immediate to roughly full-generation-time, exactly as predicted.",
   );
 }
 

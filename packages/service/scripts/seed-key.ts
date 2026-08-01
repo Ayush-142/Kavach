@@ -3,18 +3,19 @@ import { hashApiKey } from "../src/config.js";
 import { keysCollection } from "../src/mongo.js";
 
 /**
- * Phase 1 has no management UI (Phase 6). Seeds one key document for the demo,
- * printing the raw key exactly once - it is never persisted or logged in plaintext.
+ * The passthrough proxy has no management UI (that's the dashboard/admin API's job).
+ * Seeds one key document for the demo, printing the raw key exactly once - it is never
+ * persisted or logged in plaintext.
  *
  * Usage: npm run seed-key -- --upstreamBaseUrl=http://localhost:11434/v1 --upstreamKeyRef=OLLAMA_DUMMY_KEY
  *   --sensitivity=strict|balanced|permissive (default balanced)
- *   --detectionEnabled=false  (Phase 2, plan P5: seed a pure-passthrough key so the
- *     Phase 1 "overhead of nothing" baseline stays independently re-measurable)
- *   --availabilityMode=fail_open|fail_closed (default fail_open - Phase 7: needed to
- *     seed a fail_closed key for the availability-policy fault-injection scenarios,
- *     previously only reachable by hand-editing Mongo)
- *   --label=<name> (optional, Phase 6: human-readable name shown in the dashboard;
- *     omitted means the field is absent, same convention as the other optional fields)
+ *   --detectionEnabled=false  (seed a pure-passthrough key so the passthrough-proxy
+ *     "overhead of nothing" baseline stays independently re-measurable)
+ *   --availabilityMode=fail_open|fail_closed (default fail_open - needed during
+ *     deployment to seed a fail_closed key for the availability-policy fault-injection
+ *     scenarios, previously only reachable by hand-editing Mongo)
+ *   --label=<name> (optional: human-readable name shown in the dashboard; omitted
+ *     means the field is absent, same convention as the other optional fields)
  */
 async function main() {
   const args = Object.fromEntries(

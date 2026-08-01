@@ -10,8 +10,8 @@ export interface Tokenizer {
 }
 
 /**
- * Splits `text` into overlapping windows sized to the embedding model's context window
- * (B1, Phase 3 review). Chunking is token-exact (via the model's own tokenizer), not an
+ * Splits `text` into overlapping windows sized to the embedding model's context window.
+ * Chunking is token-exact (via the model's own tokenizer), not an
  * approximate char/token ratio - the ratio is only ever used for a priori worst-case cap
  * sizing (limits.ts), never for the actual chunk boundaries here.
  *

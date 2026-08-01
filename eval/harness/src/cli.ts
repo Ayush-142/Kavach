@@ -69,11 +69,10 @@ function ci(interval: WilsonInterval): string {
 }
 
 /**
- * C2 (Phase 2 review): synthetic pathological inputs, same shapes as
+ * Synthetic pathological inputs, same shapes as
  * packages/core/src/heuristics/index.test.ts's per-rule unit tests, reused here to
  * produce a worst-case p95 latency number alongside the typical-traffic one. "Sub-
- * millisecond typical, bounded at ~X ms worst-case by construction" is the target claim
- * (plan P4).
+ * millisecond typical, bounded at ~X ms worst-case by construction" is the target claim.
  */
 function pathologicalInputs(): string[] {
   return [
@@ -85,7 +84,7 @@ function pathologicalInputs(): string[] {
 }
 
 /**
- * B1 (Phase 3 review): Stage 2's cost driver is per-chunk model inference, not regex
+ * Stage 2's cost driver is per-chunk model inference, not regex
  * backtracking, so its worst case is "as many chunks as the per-message cap allows,
  * each resisting WordPiece merging" rather than Stage 1's regex-stress shapes - random,
  * non-dictionary character runs tokenize far less efficiently (more, shorter subword
@@ -213,8 +212,8 @@ async function main() {
   }
 
   if (args.ablation) {
-    // plan §9 Phase 2/3 deliverable: fills the stage1_only or stages_1_2 ablation row
-    // with real numbers (both sat as "TODO" since Phase 0).
+    // Fills the stage1_only or stages_1_2 ablation row
+    // with real numbers (both sat as "TODO" before this).
     const row: AblationRow | null =
       args.detector === "stage1"
         ? "stage1_only"

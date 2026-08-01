@@ -24,7 +24,7 @@ export interface BestMatch {
 }
 
 /** Brute-force max similarity of `query` against every vector in `references` - the
- * "no vector DB needed at this scale" design (Phase 3 plan): ~6.8k reference vectors x
+ * "no vector DB needed at this scale" design: ~6.8k reference vectors x
  * 384 dims is a single-digit-million-multiply-add operation per query. */
 export function bestMatch(query: ArrayLike<number>, references: { id: string; vector: number[] }[]): BestMatch | null {
   let best: BestMatch | null = null;

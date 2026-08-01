@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Embedder } from "@kavach/core";
 
-// Phase 7 deployment finding: a fresh container hit `stage2:false, outputScan:true`
+// Deployment finding: a fresh container hit `stage2:false, outputScan:true`
 // simultaneously and that looked like a contradiction at first (server.ts's own
 // comments call outputScanRuntime "the same in-process singleton Stage 2 uses"). It
 // isn't a bug - outputScanRuntime.ts documents the decoupling deliberately: both

@@ -1,7 +1,7 @@
 /**
- * C2 (Phase 2 review): explicit adversarial cost bounds for Stage 1. Stage 1's charter
+ * Explicit adversarial cost bounds for Stage 1. Stage 1's charter
  * is "microseconds, ~free" (KAVACH_ARCHITECTURE.md §3.2) - without an explicit ceiling,
- * a large adversarial payload (Phase 1 raised the body limit to 25MB for legitimate
+ * a large adversarial payload (the body limit was raised to 25MB for legitimate
  * long-context traffic - see ENV.BODY_LIMIT_BYTES) turns Stage 1 into a CPU-cost attack
  * surface before it ever misclassifies anything. These bounds are shared by the
  * scan-length truncation (index.ts), the encoding-family decode caps (encoding.ts), and
@@ -25,7 +25,7 @@ export const STAGE1_MAX_DECODED_CHARS = 256 * 1024;
 export const STAGE1_DECODE_RECURSION_DEPTH = 1;
 
 /**
- * B1 (Phase 3 review): Stage 2's cost driver is per-chunk neural-net inference, not
+ * Stage 2's cost driver is per-chunk neural-net inference, not
  * regex scanning, so it needs its own, much tighter cap layered ON TOP OF Stage 1's
  * caps above - reusing Stage 1's 32KB/128KB caps unmodified would mean up to ~586
  * worst-case 256-token chunks per request (measured: 2.9-8.8s), hundreds of times over

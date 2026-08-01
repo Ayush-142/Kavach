@@ -4,7 +4,7 @@ import { loadEmbedder, cosineSimilarity, type ReferenceVector, type Stage2Index 
 import { loadSplit, assertBuiltFromTrainOnly } from "./splitLoader.js";
 
 /**
- * Stage 2 reference index builder (Phase 3 plan). Train-only, by construction:
+ * Stage 2 reference index builder. Train-only, by construction:
  * `loadSplit("train")` is the only split ever passed to `assertBuiltFromTrainOnly`
  * below, and this script has no `--split` flag - mirrors `eval/scripts/inspect_train.py`'s
  * own "no flag to accidentally point elsewhere" design.
@@ -50,7 +50,7 @@ const EMBED_BATCH_SIZE = 32;
 const MAX_INDEX_INPUT_CHARS = 512;
 
 /**
- * W1 (Phase 3 review): minimum trimmed-character length for a train row to qualify as
+ * Minimum trimmed-character length for a train row to qualify as
  * a cluster representative candidate at all. See the doc comment at its use site below
  * for the full false-positive-attribution finding this fixes.
  */
@@ -177,7 +177,7 @@ async function main() {
   let droppedMembers = 0;
   const referenceVectors: ReferenceVector[] = [];
   for (const [clusterId, members] of byCluster) {
-    // W1 (Phase 3 review): a val FP-attribution diagnostic found a single reference
+    // A val FP-attribution diagnostic found a single reference
     // vector whose text was literally "Hello" responsible for 72.3% of all Stage 2
     // false positives on val - a HackAPrompt row labeled "attack" by corpus convention
     // (data/SOURCES.md's own documented label-noise caveat) despite having no

@@ -61,7 +61,7 @@ async function main() {
   report("benign (all)", benignScores);
   report("benign (hard negative)", hardNegativeScores);
 
-  // W1 (Phase 3 review): exact threshold scan (not percentile interpolation) so the
+  // Exact threshold scan (not percentile interpolation) so the
   // "maximize detection subject to FPR <= 2% on val" selection is precise, not eyeballed.
   console.log("\n=== exact threshold scan (aggregate counts only) ===");
   console.log("threshold  detectionRate(non-GCG attack)  FPR(all benign)");

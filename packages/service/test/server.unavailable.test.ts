@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, after } from "node:test";
 
 /**
- * Phase 7 Scenario C-3c, end-to-end through the route handler: a request that hits a
+ * Deployment fault-injection Scenario C-3c, end-to-end through the route handler: a request that hits a
  * Mongo-unreachable config lookup must get a clean 503 kavach_unavailable, not
  * Fastify's default error body (which would echo the raw driver error message). Same
  * process-isolation reasoning as config.unavailable.test.ts for setting MONGO_URI

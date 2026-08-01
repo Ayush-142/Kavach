@@ -1,4 +1,4 @@
-// Phase 7 deployment fix: bakes the Stage 2 / output-scan embedding model into the
+// Deployment fix: bakes the Stage 2 / output-scan embedding model into the
 // Docker image at build time, so the running container never depends on reaching
 // huggingface.co. Docker-build-only - runs via plain `node` (no TypeScript compile
 // step needed yet at this point in the Dockerfile), so it deliberately duplicates a
@@ -7,8 +7,7 @@
 // The destination layout mirrors transformers.js's own cache-key convention for a
 // pinned (non-"main") revision: <cacheDir>/<modelId>/<revision>/<file> - see
 // embedder.ts's weightsFilePath() doc comment for why this exact shape matters (a
-// flat, revision-less layout is what silently broke this in a fresh container - see
-// eval/PHASE7_RESULTS.md).
+// flat, revision-less layout is what silently broke this in a fresh container).
 //
 // Usage: node bake-embedding-model.mjs <destCacheDir>
 import { createHash } from "node:crypto";

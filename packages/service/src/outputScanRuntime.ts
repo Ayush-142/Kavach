@@ -1,7 +1,7 @@
 import { loadEmbedder, type Embedder } from "@kavach/core";
 
 /**
- * Phase 5: output scanning's runtime dependency, deliberately narrower than Stage 2's.
+ * Output scanning's runtime dependency, deliberately narrower than Stage 2's.
  * It needs `loadEmbedder()` to succeed (the same in-process singleton Stage 2 uses -
  * `loadEmbedder()` is itself memoized, so this costs nothing extra when Stage 2 already
  * loaded it) but does NOT depend on Stage 2's reference index or its weights-hash check

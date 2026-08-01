@@ -45,7 +45,7 @@ function normalizeUsage(raw: unknown): UsageInfo | undefined {
 }
 
 /**
- * Phase 6: parses token usage out of the already-decoded upstream response text - no
+ * Parses token usage out of the already-decoded upstream response text - no
  * extra request/parse cost, since responseBodyText is already produced for
  * redaction/logging regardless. Never fabricates a number: returns undefined when usage
  * is genuinely absent rather than guessing.
@@ -111,7 +111,7 @@ function outputBlockedBody(): string {
  * signaled via an embedded SSE error event followed by `[DONE]`, not a changed HTTP
  * status - documented as a v1 tradeoff.
  *
- * Phase 5: when `outputScan` IS provided (key has `outputScanning: true`), streaming
+ * When `outputScan` IS provided (key has `outputScanning: true`), streaming
  * switches to buffer-then-scan (KAVACH_ARCHITECTURE.md §3.5) - real behavioral change,
  * scoped to that key only. See `forwardStreamingBuffered` below.
  */
@@ -222,7 +222,7 @@ async function forwardStreaming(
 }
 
 /**
- * Phase 5 buffer-then-scan streaming mode (§3.5, §2 of the Phase 5 plan). Never writes
+ * Buffer-then-scan streaming mode (§3.5). Never writes
  * to `reply.raw` until the full response is assembled and scanned - this is what
  * guarantees, by construction, that a canary spanning a chunk boundary is caught before
  * any byte reaches the client (D1). N1: the idle-timeout machinery is identical to

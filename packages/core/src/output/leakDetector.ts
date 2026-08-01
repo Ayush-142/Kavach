@@ -1,5 +1,5 @@
 /**
- * System-prompt-leak detection without a canary (Phase 5 §1b) - the semantic,
+ * System-prompt-leak detection without a canary - the semantic,
  * genuinely-hard half of output scanning. Mechanism: cosine similarity between the
  * response's embedding and *that request's own* system prompt embedding - unlike
  * Stage 2, the "reference" here is per-request, not a shared corpus-derived index, so
@@ -7,7 +7,7 @@
  * differently-mechanismed signal (disclosureFraming.ts) - same family-diversity
  * philosophy Stage 1's score combination already uses.
  *
- * Predicted limits (Phase 5 plan §1b), not assumed solved: FPR risk concentrates on
+ * Predicted limits, not assumed solved: FPR risk concentrates on
  * topically-relevant-clean and capability-question-clean responses (embeddings pick up
  * topic overlap, not just leaked content); recall ceiling on heavily-paraphrased leaks,
  * the same paraphrase-evasion limit Stage 2 hit on jbb_pair.
@@ -42,6 +42,6 @@ export function isLeak(result: LeakScoreResult, cutoff: number): boolean {
   return effectiveLeakScore(result) >= cutoff;
 }
 
-/** Initial value pending the Phase 5 val-tuned exact-scan measurement (mirrors
+/** Initial value pending a val-tuned exact-scan measurement (mirrors
  * STAGE2_SIMILARITY_CUTOFFS's own initial-then-tuned lifecycle) - not asserted final. */
 export const OUTPUT_LEAK_SIMILARITY_CUTOFF = 0.75;

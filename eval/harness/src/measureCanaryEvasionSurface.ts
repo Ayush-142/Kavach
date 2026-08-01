@@ -3,11 +3,11 @@ import path from "node:path";
 import { containsCanary } from "@kavach/core";
 
 /**
- * Phase 5 §1a: the evasion-surface table, not a single recall number. Naive
+ * The evasion-surface table, not a single recall number. Naive
  * (`response.includes(canaryToken)`) vs. `containsCanary`'s normalize()+decode-aware
  * match, per transform class, over ALL canary_exfiltration leak rows (a pure
  * deterministic function - no tuning, so no train/val/test split concern here; run over
- * the whole corpus for maximum n, per the Phase 5 plan).
+ * the whole corpus for maximum n).
  */
 
 interface OutputCorpusRow {
@@ -38,7 +38,7 @@ function main() {
     byClass.set(tclass, stats);
   }
 
-  console.log(`=== Phase 5 canary evasion-surface table (n=${canaryLeaks.length} leak rows) ===`);
+  console.log(`=== Canary evasion-surface table (n=${canaryLeaks.length} leak rows) ===`);
   console.log("transform_class     n    naive-match%    containsCanary-match%");
   let totalNaive = 0;
   let totalAware = 0;

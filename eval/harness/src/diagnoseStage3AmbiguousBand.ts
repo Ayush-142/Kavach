@@ -13,7 +13,7 @@ import {
 import { loadSplit } from "./splitLoader.js";
 
 /**
- * Phase 4 plan, S1 pre-work: histogram Stage 2's effective similarity score (raw
+ * Histogram Stage 2's effective similarity score (raw
  * max-chunk-similarity + cross-stage bonus, exactly as cascade.ts's runCascade
  * computes it) over val, separately for benign and attack rows, RESTRICTED to rows
  * Stage 1 actually allows through (Stage 1 flag/block short-circuits before Stage 2
@@ -24,7 +24,7 @@ import { loadSplit } from "./splitLoader.js";
  * Produces the candidate-floor scan that selects `ambiguousFloor`: the val-tuned
  * lower bound (below the current balanced.flag cutoff) defining the band of traffic
  * Stage 3 would see, subject to an explicit ceiling on what fraction of ALL val
- * traffic enters Stage 3 (Phase 4 plan §1, proposed ceiling <=10%).
+ * traffic enters Stage 3 (proposed ceiling <=10%).
  */
 
 const INDEX_PATH = path.resolve(import.meta.dirname, "..", "..", "data", "stage2_index.json");

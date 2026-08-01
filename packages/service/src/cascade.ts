@@ -75,13 +75,13 @@ export function extractUserMessageTexts(body: unknown): string[] {
 }
 
 /**
- * Stage 1 only (Phase 2 - Stage 2/3 don't exist yet). C1 (Phase 2 review): scans
- * EVERY user-role message in the request, not just the last one - a single request
- * where the attacker puts the payload in an earlier message and an innocent final
- * message is not a multi-turn attack (that's Phase 8's cross-*request* tracking
- * scope), it's the first thing anyone probing the gateway tries. Request-level verdict
- * is the worst (block > flag > allow) of any message's verdict; `system`/`assistant`
- * content is not scanned this phase (see KAVACH_ARCHITECTURE.md §8).
+ * Stage 1 only - Stage 2/3 don't exist yet. Scans EVERY user-role message in the
+ * request, not just the last one - a single request where the attacker puts the
+ * payload in an earlier message and an innocent final message is not a multi-turn
+ * attack (that's the adaptive-layer stretch goal's cross-*request* tracking scope),
+ * it's the first thing anyone probing the gateway tries. Request-level verdict is the
+ * worst (block > flag > allow) of any message's verdict; `system`/`assistant` content
+ * is not scanned at this stage (see KAVACH_ARCHITECTURE.md §8).
  *
  * C2: enforces the request-wide STAGE1_MAX_SCAN_CHARS_TOTAL cap across all messages,
  * on top of core's own per-message cap - a message beyond the exhausted budget goes
@@ -124,7 +124,7 @@ export function runStage1Cascade(userMessageTexts: string[], sensitivity: Sensit
 }
 
 /**
- * Stage 1 + Stage 2, Phase 3 plan: Stage 1's `flag`/`block` still short-circuit
+ * Stage 1 + Stage 2: Stage 1's `flag`/`block` still short-circuit
  * immediately (unchanged). Stage 1's `allow` is reinterpreted as "escalate to Stage 2"
  * rather than "definitely benign" - `runStage1Heuristics` itself is untouched by this
  * reinterpretation, only this orchestration layer changed.
@@ -134,7 +134,7 @@ export function runStage1Cascade(userMessageTexts: string[], sensitivity: Sensit
  * the caller's job, same as any other stage-unavailable case).
  *
  * Every message Stage 1 allowed is escalated in ONE combined embedding batch call
- * across the whole request (V1, Phase 3 review) - not one call per message - because
+ * across the whole request - not one call per message - because
  * the measured worst case (130ms for a single 37-chunk batch, vs 174-239ms for
  * sub-batched/sequential alternatives) is what the STAGE2_MAX_SCAN_CHARS_TOTAL cap is
  * actually sized against (limits.ts).

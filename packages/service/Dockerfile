@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 #
-# Phase 7 (KAVACH_ARCHITECTURE.md §9): image for packages/service only.
-# packages/classifier (Stage 3) is deliberately NOT containerized - Phase 4 closed
-# with Stage 3 measured, not deployed (`cascade.ts`/`server.ts` route Stages 1-2
-# only, see eval/PHASE4_RESULTS.md), so there is nothing live for it to serve.
+# Deployment image (KAVACH_ARCHITECTURE.md §9): image for packages/service only.
+# packages/classifier (Stage 3) is deliberately NOT containerized - the Stage 3
+# (classifier) work concluded with Stage 3 measured, not deployed (`cascade.ts`/
+# `server.ts` route Stages 1-2 only), so there is nothing live for it to serve.
 #
 # node:24-slim (Debian glibc), not alpine: @kavach/core depends on
 # @huggingface/transformers, which pulls in onnxruntime-node's prebuilt native
@@ -42,7 +42,7 @@ RUN npm run build -w packages/core \
  && npm run build -w packages/service \
  && npm prune --omit=dev
 
-# Phase 7 fix: a fresh (never-locally-warmed) container failed Stage 2's startup hash
+# Deployment fix: a fresh (never-locally-warmed) container failed Stage 2's startup hash
 # check even though the model downloaded fine at runtime - a path bug in
 # weightsSha256() (see embedder.ts's weightsFilePath() doc comment), only masked in
 # local dev by a stale leftover file. Rather than rely on a runtime download at all

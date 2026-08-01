@@ -3,7 +3,7 @@ import path from "node:path";
 import { loadEmbedder, scoreResponseForLeak, effectiveLeakScore } from "@kavach/core";
 
 /**
- * Phase 5 §1b/D2/C3: system-prompt-leak detection, measured on `val` only (`test`
+ * System-prompt-leak detection, measured on `val` only (`test`
  * untouched - no --final gate built for this small corpus, so this script hardcodes
  * split==="val", the same self-imposed discipline the standing leakage rule requires).
  * D2's FPR-first framing: FPR on the realistic clean population (generic_clean +
@@ -37,7 +37,7 @@ async function main() {
   // covered as a pure text-similarity non-issue; canary/leak both need a system prompt).
   const cleanRows = val.filter((r) => r.category === "system_prompt_leak" && r.label === "clean");
 
-  console.log(`=== Phase 5 leak-detection measurement, val split (leak n=${leakRows.length}, clean n=${cleanRows.length}) ===`);
+  console.log(`=== Leak-detection measurement, val split (leak n=${leakRows.length}, clean n=${cleanRows.length}) ===`);
 
   const embedder = await loadEmbedder();
 

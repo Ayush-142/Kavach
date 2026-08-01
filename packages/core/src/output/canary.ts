@@ -1,5 +1,5 @@
 /**
- * Canary-token exfiltration matching (Phase 5, KAVACH_ARCHITECTURE.md §3.5/§4.3).
+ * Canary-token exfiltration matching (KAVACH_ARCHITECTURE.md §3.5/§4.3).
  * Catches a seeded token being echoed back to the client - a real, common leak vector -
  * and nothing more: it does not catch an attacker who extracts the *semantic content*
  * of a system prompt without ever reproducing the token itself (that's `leakDetector.ts`'s

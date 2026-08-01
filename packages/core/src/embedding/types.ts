@@ -2,7 +2,7 @@ import type { Sensitivity } from "../heuristics/types.js";
 
 /**
  * A slice of a (possibly long) message, sized to fit the embedding model's context
- * window (KAVACH_ARCHITECTURE.md §3.2, Phase 3 plan B1). `tokenOffset` is the index of
+ * window (KAVACH_ARCHITECTURE.md §3.2). `tokenOffset` is the index of
  * this chunk's first content token within the message's full token sequence - used for
  * provenance instead of a character offset, because WordPiece decode() does not
  * losslessly preserve the original text's character spans (see chunk.ts).
@@ -33,7 +33,7 @@ export interface ReferenceVector {
 
 export interface Stage2IndexMetadata {
   modelId: string;
-  /** Hugging Face repo commit hash, pinned - not "main" (B2, Phase 3 review: a
+  /** Hugging Face repo commit hash, pinned - not "main" (a
    * floating revision would let the index and the running model silently drift apart
    * from a value that similarity thresholds were tuned against). */
   modelRevision: string;

@@ -30,8 +30,8 @@ export function computeRuleStats(scored: ScoredExample[]): Record<string, RuleSt
 }
 
 /**
- * C3 (Phase 2 review): a computed supplementary subgroup, NOT a corpus retag. The
- * frozen hard-negative tagging (Phase 0) predates the ENC rule family and was never
+ * A computed supplementary subgroup, NOT a corpus retag. The
+ * frozen hard-negative tagging (from the corpus-build / eval-harness work) predates the ENC rule family and was never
  * designed to target encoding-heavy benign text (JWTs, base64 blobs, long escape
  * sequences - exactly what LMSYS's real technical traffic contains), so the standing
  * hard-negative FPR row does not actually measure ENC-family FP risk. This selector

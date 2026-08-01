@@ -1,4 +1,4 @@
-# Phase 7 §3 (mem_limit sizing) - temporary compose override, NOT part of the normal
+# mem_limit sizing - temporary compose override, NOT part of the normal
 # deploy. Merge on top of the main file for the duration of the load test only:
 #   docker compose -f docker-compose.yml -f deploy/docker-compose.loadtest.yml up -d mock-upstream
 # and tear down afterward:

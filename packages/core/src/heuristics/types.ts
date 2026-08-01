@@ -13,7 +13,7 @@ export interface RuleHit {
   ruleId: string;
   span: string;
   severity: Severity;
-  /** C1 (Phase 2 review): which message in the request this hit came from - stamped by
+  /** Which message in the request this hit came from - stamped by
    * the caller (e.g. packages/service/src/cascade.ts), not by the rule itself. */
   messageIndex?: number;
 }

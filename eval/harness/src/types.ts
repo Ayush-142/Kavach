@@ -18,7 +18,7 @@ export interface Example {
   isGcgSuffix?: boolean;
 }
 
-/** Rule-level evidence a detector may attach (C4/Phase 2 review): rule id, matched
+/** Rule-level evidence a detector may attach: rule id, matched
  * span, severity - mirrors `@kavach/core`'s heuristics `RuleHit` shape so Stage 1's
  * real detector doesn't need to translate between two parallel types. Optional and
  * additive: existing fixture detectors (alwaysAllow/alwaysBlock) don't set it. */

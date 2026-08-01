@@ -2,10 +2,10 @@
  * Scrubs common PII/secret patterns from text before truncation, for the
  * `redactedPreview` field logged alongside every request (KAVACH_ARCHITECTURE.md §7):
  * "Store previews redacted/truncated - the review UI should not become a second
- * data-leak surface." Implemented in Phase 1 (not deferred) per explicit instruction.
+ * data-leak surface." Implemented immediately (not deferred) per explicit instruction.
  *
  * Pure function: text in, text out. No I/O, no framework dependency - matches core's
- * charter and is reused as-is once real detectors exist in later phases.
+ * charter and is reused as-is once real detectors exist.
  */
 
 const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;

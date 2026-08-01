@@ -21,11 +21,11 @@ export interface MockUpstream {
   failureMode: "none" | "stall_headers" | "stall_mid_stream" | "stall_body_nonstreaming" | "connection_reset";
   /** Headers of the most recently received request, for asserting what the proxy actually sent upstream. */
   lastRequestHeaders: Record<string, string | string[] | undefined>;
-  /** Raw JSON body of the most recently received request (Phase 5: reads back the
+  /** Raw JSON body of the most recently received request (reads back the
    * canary Kavach injected into the outbound system prompt, so tests can echo the
    * *real* per-request canary rather than a value the test invented independently). */
   lastRequestBody: unknown;
-  /** Phase 5 (D1 regression): when set, streaming responses echo back whatever canary
+  /** When set, streaming responses echo back whatever canary
    * token appears in the request's system message, split into two SSE delta frames at
    * the given split point - a genuine multi-chunk upstream response with the canary
    * spanning a real chunk boundary, not a simulated one. */

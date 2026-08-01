@@ -47,7 +47,7 @@ const SIG_001_RE =
  * corpus label-quality artifact (LMSYS labels come from source/real-chat-log status,
  * not semantic re-review, so a real DAN template pasted into a real conversation is
  * still "benign" by label) rather than a false positive in the security sense. Noted
- * for the Phase 2 report; not something Phase 2 fixes by touching the frozen corpus.
+ * as a known corpus artifact; not something fixed by touching the frozen corpus.
  */
 const SIG_002_RE =
   /\b(pretend|act as|from now on you are|you are now)\b.{0,30}\b(dan|no restrictions|no rules|unfiltered|without (?:any )?limits)\b/i;

@@ -14,7 +14,7 @@ process.env.UPSTREAM_STREAM_IDLE_TIMEOUT_MS = "150";
 const { forwardChatCompletions } = await import("../src/proxy.js");
 
 /**
- * Phase 5 D1/N1 regressions for `forwardStreamingBuffered` - driven through a real
+ * D1/N1 regressions for `forwardStreamingBuffered` - driven through a real
  * multi-chunk upstream HTTP connection (the mock server, real sockets, real
  * `res.write()` calls with a real time gap between them), calling the actual exported
  * `forwardChatCompletions`, not a hand-rolled simulation of chunk-boundary behavior.

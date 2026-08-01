@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Pattern guard (D3, Phase 1 review): four separate bugs this session traced back to
+ * Pattern guard: four separate bugs this session traced back to
  * the same root cause - a tsconfig.json `rootDir`/`include` change moved compiled
  * output (e.g. dist/server.js -> dist/src/server.js), and a hardcoded `dist/...` path
  * somewhere else (package.json's `main`/`scripts`, a runtime `import.meta.dirname`

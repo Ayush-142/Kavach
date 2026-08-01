@@ -1,8 +1,8 @@
 import { summarizeLatency } from "@kavach/eval-harness";
 
 /**
- * Baseline overhead measurement (KAVACH_ARCHITECTURE.md §5 protocol / eval/BUDGETS.md
- * Phase-1 bar / plan R4): measures "added latency" as (proxied - direct), interleaved
+ * Baseline overhead measurement (KAVACH_ARCHITECTURE.md §5 protocol / eval/BUDGETS.md's
+ * passthrough-proxy bar): measures "added latency" as (proxied - direct), interleaved
  * on the same machine to cancel upstream jitter, for streaming and non-streaming
  * separately. Reports BOTH the pairwise-delta stats (the gating statistic against the
  * 5ms p95 bar) and each arm's own stats independently - never just one.
@@ -70,9 +70,9 @@ async function main() {
   const deltas: number[] = [];
 
   console.log(
-    `=== Kavach Phase 1 latency measurement (${metricName}, streaming=${streaming}) ===\n` +
+    `=== Kavach passthrough-proxy latency measurement (${metricName}, streaming=${streaming}) ===\n` +
       `  protocol: warmup=${WARMUP} iterations discarded, minSamples=${MIN_SAMPLES} post-warmup, ` +
-      `dev-machine (provisional, not canonical until re-measured on the Phase 7 Azure VM)\n` +
+      `dev-machine (provisional, not canonical until re-measured on the deployment Azure VM)\n` +
       `  direct=${directUrl} proxy=${proxyUrl} model=${model}\n`,
   );
 

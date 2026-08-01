@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, after } from "node:test";
 
 /**
- * Phase 7 Scenario C-3c: resolveKeyConfig must wrap a Mongo failure in
+ * Deployment fault-injection Scenario C-3c: resolveKeyConfig must wrap a Mongo failure in
  * ConfigLookupUnavailableError rather than letting the driver error propagate
  * uncaught. Pointing MONGO_URI at an unreachable host *before* importing env.js
  * (which reads it once, at module load) exercises the real failure path without

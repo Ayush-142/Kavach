@@ -1,4 +1,4 @@
-# Phase 7: docker-compose.yml alone is the production config (Mongo auth required,
+# docker-compose.yml alone is the production config (Mongo auth required,
 # mongo/redis ports not published, matching the shared Azure VM's threat model). Docker
 # Compose auto-merges this override file on top of it for plain `docker compose up`, so
 # local dev/testing keeps working unchanged: no-auth Mongo, ports published to

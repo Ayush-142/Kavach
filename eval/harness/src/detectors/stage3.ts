@@ -1,7 +1,7 @@
 import type { Detector } from "../types.js";
 
 /**
- * Stage 3 in isolation (harness adapter, Phase 4 plan §4): an HTTP client hitting the
+ * Stage 3 in isolation (harness adapter): an HTTP client hitting the
  * real, locally-running sidecar (`packages/classifier`) - the harness measures against
  * the exact served path, no separate in-process Python eval script, so there's no
  * train/serve skew (same discipline Stage 2's embedder module gets by being imported

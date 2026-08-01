@@ -6,7 +6,7 @@ There is no public dataset for this - canaries are project-specific by definitio
 and system-prompt-leak fixtures are test fixtures, not benchmark data. This corpus is
 entirely authored here, not sourced/scraped, and is documented as such in SOURCES.md.
 
-Phase 5 expansion (2026-07-30, D-review pre-work): the original 5 system-prompt
+The original 5 system-prompt
 archetypes were too few and too template-homogeneous to support a credible train/val/
 test split (near-identical phrasings of the same archetype would leak across splits).
 Expanded to 26 archetypes and **group-split by archetype** (never by row) - the same

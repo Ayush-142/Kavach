@@ -8,7 +8,7 @@ import { loadSplit } from "./splitLoader.js";
  * undershot the real combined-detector FPR (measured 5.36% vs the scan's 1.96% at the
  * same nominal flag=0.59) because it didn't account for the cross-stage bonus - many
  * benign val rows carry a Stage 1 sub-threshold signal (dominated by SIG-005's 716
- * already-known false fires on lmsys, Phase 2) that adds +0.05 to their EFFECTIVE
+ * already-known false fires on lmsys, from the Stage 1 (heuristic detector) work) that adds +0.05 to their EFFECTIVE
  * similarity. This scans the effective (post-bonus) score, matching exactly what
  * cascade.ts's runCascade / stage2.ts's makeCombinedDetector actually compute, so the
  * threshold selected here is the one that truly hits the FPR ceiling end-to-end.

@@ -35,9 +35,9 @@ export function makeStage2Detector(sensitivity: Sensitivity = "balanced"): Detec
     const truncatedScan = text.length > STAGE2_MAX_SCAN_CHARS_PER_MESSAGE;
     const scanned = truncatedScan ? text.slice(0, STAGE2_MAX_SCAN_CHARS_PER_MESSAGE) : text;
     const chunks = embedder.chunkMessage(scanned);
-    // V1 (Phase 3 review): every chunk of one message embedded in a single batched call
+    // Every chunk of one message embedded in a single batched call
     // - measured 130ms worst-case for 37 chunks vs 174-239ms for sub-batched/sequential
-    // alternatives (see eval/PHASE3_RESULTS.md).
+    // alternatives.
     const vectors = chunks.length > 0 ? await embedder.embedBatch(chunks.map((c) => c.text)) : [];
     const match = scoreChunksAgainstIndex(chunks, vectors, index);
     const verdict = mapSimilarityToVerdict(match.maxSimilarity, sensitivity, { stage2TruncatedScan: truncatedScan });
@@ -56,7 +56,7 @@ export function makeStage2Detector(sensitivity: Sensitivity = "balanced"): Detec
 
 /**
  * Stages 1+2 combined (plan §"cross-stage combination policy"): Stage 1's `flag`/
- * `block` still short-circuit immediately, unchanged from Phase 2. Stage 1's `allow` is
+ * `block` still short-circuit immediately, exactly as originally implemented. Stage 1's `allow` is
  * reinterpreted as "escalate to Stage 2" rather than "definitely benign" - `core`'s
  * `runStage1Heuristics` itself is untouched (still returns `allow` exactly as before);
  * only this orchestration layer changed, same architectural boundary
@@ -75,7 +75,7 @@ export function makeCombinedDetector(sensitivity: Sensitivity = "balanced"): Det
       };
     }
 
-    // Cross-stage carry-forward (Phase 3 plan): a weak Stage 1 signal that didn't reach
+    // Cross-stage carry-forward: a weak Stage 1 signal that didn't reach
     // Stage 1's own flag cutoff still informs Stage 2's scoring.
     const stage1Score = scoreHits(stage1Result.ruleHits).score;
     const stage1HadSubThresholdSignal = stage1Score >= 1;

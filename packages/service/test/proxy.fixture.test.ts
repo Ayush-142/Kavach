@@ -7,11 +7,10 @@ import { keysCollection, getMongoClient } from "../src/mongo.js";
 import { startMockUpstream, FIXTURE_PATHS, type MockUpstream } from "./mockUpstream.js";
 
 /**
- * Deterministic fixture-replay byte-fidelity tests (KAVACH_ARCHITECTURE.md §9 / plan §6).
+ * Deterministic fixture-replay byte-fidelity tests (KAVACH_ARCHITECTURE.md §9).
  * No network, no real LLM - the mock upstream replays pre-recorded fixture bytes, and
  * every assertion compares RAW BYTES, never parsed-and-reserialized JSON (a held
- * requirement from the Phase 1 review: reserializing would hide framing drift that
- * breaks real clients).
+ * requirement: reserializing would hide framing drift that breaks real clients).
  *
  * Requires a local Mongo reachable at MONGO_URI (docker compose up mongo) - this is a
  * real dependency lookup through the real config path, not a stubbed-out shortcut.

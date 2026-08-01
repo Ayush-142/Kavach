@@ -1,7 +1,7 @@
-"""Phase 5 D-review pre-work: prove the output-side corpus's archetype-grouped split
+"""Prove the output-side corpus's archetype-grouped split
 actually held - no system-prompt archetype has members in more than one split. Same
 guarantee verify_no_cluster_leakage.py proves for the main corpus, reused here at the
-output corpus's smaller scale (KAVACH_ARCHITECTURE.md §4.3, eval/PHASE5_RESULTS.md).
+output corpus's smaller scale (KAVACH_ARCHITECTURE.md §4.3).
 
 Run: .venv/Scripts/python.exe verify_no_archetype_leakage.py
 """
@@ -24,7 +24,7 @@ def main():
 
     violations = {aid: splits for aid, splits in archetype_to_splits.items() if len(splits) > 1}
 
-    print("=== Phase 5: archetype-grouping leakage check ===")
+    print("=== Archetype-grouping leakage check ===")
     print(f"  total system_prompt_leak rows checked: {len(archetype_rows)}")
     print(f"  total distinct archetypes: {len(archetype_to_splits)}")
     if violations:

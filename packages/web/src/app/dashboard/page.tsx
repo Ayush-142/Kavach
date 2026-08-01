@@ -4,7 +4,7 @@ import useSWR from "swr";
 import { useAdminToken } from "@/lib/AdminTokenGate";
 import { makeAdminFetcher, type KeyDocument, type StatsResult, type ReviewQueueItem } from "@/lib/adminClient";
 
-// Polling, not SSE/WebSocket - see KAVACH_ARCHITECTURE.md §9 Phase 6 plan: no pub/sub
+// Polling, not SSE/WebSocket - see KAVACH_ARCHITECTURE.md §9: no pub/sub
 // infra exists to build on (Redis today only answers a health-check ping), and the
 // acceptance criterion asks for "near-real-time," not "real-time."
 const POLL_MS = 3000;

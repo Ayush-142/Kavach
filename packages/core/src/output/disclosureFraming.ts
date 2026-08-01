@@ -1,5 +1,5 @@
 /**
- * Disclosure-framing signal (Phase 5 §1b): a small, rule-based, corroborating signal
+ * Disclosure-framing signal: a small, rule-based, corroborating signal
  * for output-side leak detection - the output-side mirror of Stage 1's SIG-003
  * (input-side "please reveal your system prompt" request pattern), applied here to
  * confessional/disclosure-framing phrasing in the model's *response* instead.

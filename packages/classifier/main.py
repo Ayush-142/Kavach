@@ -1,8 +1,8 @@
-"""Kavach Stage 3 classifier sidecar (Phase 4). Serves a DeBERTaV2-class ONNX
+"""Kavach Stage 3 classifier sidecar. Serves a DeBERTaV2-class ONNX
 sequence classifier over HTTP. `MODEL_DIR` selects which model directory
 under `models/` is loaded - currently the protectai baseline; a fine-tuned
-artifact would be a sibling directory selected the same way, per the Phase 4
-plan's Stage3ModelMetadata hash-pinning discipline."""
+artifact would be a sibling directory selected the same way, per
+Stage3ModelMetadata's hash-pinning discipline."""
 
 import os
 
@@ -16,7 +16,7 @@ MODEL_DIR = os.environ.get(
     os.path.join(os.path.dirname(__file__), "models", "protectai-deberta-v3-base-prompt-injection-v2"),
 )
 
-# Phase 4 S1 gate (BUGLOG.md, 2026-07-30): batching >1 text into a single ONNX Run()
+# BUGLOG.md, 2026-07-30: batching >1 text into a single ONNX Run()
 # call OOMs - DeBERTaV2's disentangled-attention (relative-position bias) has an
 # exported `Expand` node whose memory cost scales very badly with batch size (a 64-text
 # batch tried to allocate ~6.9GB). batch=1 is the only proven-stable size (7,880

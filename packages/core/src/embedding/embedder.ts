@@ -6,7 +6,7 @@ import { chunkForEmbedding, type Tokenizer } from "./chunk.js";
 import type { EmbeddingChunk } from "./types.js";
 
 /**
- * B2 (Phase 3 review): exact-pinned model artifact, checked live against the npm
+ * Exact-pinned model artifact, checked live against the npm
  * registry and the model repo's own history (the repo carries a commit literally
  * titled "@xenova/transformers -> @huggingface/transformers") before pinning.
  */
@@ -24,7 +24,7 @@ export const EMBEDDING_DIM = 384;
 const WEIGHTS_RELATIVE_PATH = path.join("onnx", "model_quantized.onnx");
 
 /**
- * Phase 7 deployment bug, found via a fresh (never-locally-warmed) container: mirrors
+ * A deployment bug, found via a fresh (never-locally-warmed) container: mirrors
  * transformers.js's own cache-key layout, not an assumption. Its source
  * (dist/transformers.js, the getCache/getModelFile path) keys the cache as
  * `revision === "main" ? requestURL : pathJoin(modelId, revision, filename)` - since
@@ -49,9 +49,8 @@ export interface Embedder {
   /** Synchronous, tokenizer-only - no model forward pass (chunk.ts). */
   chunkMessage(text: string): EmbeddingChunk[];
   /** The one place a model forward pass happens. Callers batch every chunk of a
-   * request into a single call (V1, Phase 3 review: measured 130ms worst-case for 37
-   * chunks in one batch vs 174-239ms for sub-batched/sequential alternatives - see
-   * eval/PHASE3_RESULTS.md). */
+   * request into a single call (measured 130ms worst-case for 37
+   * chunks in one batch vs 174-239ms for sub-batched/sequential alternatives). */
   embedBatch(texts: string[]): Promise<number[][]>;
   /** sha256 of the exact .onnx weights file this Embedder loaded - recorded in the
    * Stage 2 index at build time, re-checked at service startup (B2). */
@@ -61,7 +60,7 @@ export interface Embedder {
 let cached: Promise<Embedder> | undefined;
 
 /** Singleton loader. Cold load is ~55-60s (measured) - callers must load this eagerly
- * at process startup and health-gate on completion (Phase 3 plan), never lazily on
+ * at process startup and health-gate on completion, never lazily on
  * first request. */
 export function loadEmbedder(): Promise<Embedder> {
   if (!cached) cached = buildEmbedder();

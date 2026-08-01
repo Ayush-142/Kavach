@@ -25,29 +25,29 @@ export const ENV = {
   UPSTREAM_STREAM_IDLE_TIMEOUT_MS: Number(optional("UPSTREAM_STREAM_IDLE_TIMEOUT_MS", "30000")),
   UPSTREAM_NONSTREAM_TOTAL_TIMEOUT_MS: Number(optional("UPSTREAM_NONSTREAM_TOTAL_TIMEOUT_MS", "120000")),
 
-  // D1 (Phase 1 review): per-key config cache TTL. Documented staleness tradeoff in
+  // Per-key config cache TTL. Documented staleness tradeoff in
   // KAVACH_ARCHITECTURE.md §7 - a revoked/modified key is honored for up to this long.
   CONFIG_CACHE_TTL_MS: Number(optional("CONFIG_CACHE_TTL_MS", "60000")),
 
-  // Phase 7: the Stage 2 reference index (eval/data/stage2_index.json) is gitignored
+  // The Stage 2 reference index (eval/data/stage2_index.json) is gitignored
   // and reached via a hardcoded repo-relative path by default (stage2Runtime.ts) - that
   // assumption breaks inside a container. Overridable so a deployment can bind-mount
   // the built index file anywhere and point at it explicitly.
   STAGE2_INDEX_PATH: process.env.STAGE2_INDEX_PATH,
 
-  // Phase 7: the `requests` collection stores full request/response bodies with no
+  // The `requests` collection stores full request/response bodies with no
   // retention bound - unbounded disk growth on a shared VM. A TTL index (mongo.ts) is
   // built from this at startup.
   REQUEST_LOG_RETENTION_DAYS: Number(optional("REQUEST_LOG_RETENTION_DAYS", "14")),
 
-  // Phase 6: shared secret for /admin/* routes, deliberately separate from per-key auth
+  // Shared secret for /admin/* routes, deliberately separate from per-key auth
   // (keysCollection/hashApiKey) - a leaked per-key API key must never grant admin access,
   // and vice versa. No fallback: unset means the admin API is disabled (401/503), never
   // "open with an empty token".
   ADMIN_TOKEN: process.env.ADMIN_TOKEN,
   ADMIN_UI_ORIGIN: optional("ADMIN_UI_ORIGIN", "http://localhost:3000"),
 
-  // Phase 6: $/1M-total-tokens rate, keyed by exact upstreamBaseUrl. Parsed fail-open -
+  // $/1M-total-tokens rate, keyed by exact upstreamBaseUrl. Parsed fail-open -
   // cost is diagnostic/informational only, never a security- or correctness-relevant
   // control like sensitivity/availabilityMode, so malformed config degrades to "no rates
   // configured" rather than crashing startup.

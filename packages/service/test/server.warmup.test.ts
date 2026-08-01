@@ -6,7 +6,7 @@ import type { Stage2Runtime } from "../src/cascade.js";
 import type { OutputScanRuntime } from "../src/outputScanRuntime.js";
 
 /**
- * Phase 7 restart-window fix: buildServer() exposes mutable stage2Box/outputScanBox so
+ * Restart-window fix: buildServer() exposes mutable stage2Box/outputScanBox so
  * main() can call app.listen() before the ~55-60s Stage 2 load completes, then swap the
  * loaded runtime in once it's ready. The route handler and /health both read the box's
  * *current* value at request time - asserted here directly on the box (no HTTP round

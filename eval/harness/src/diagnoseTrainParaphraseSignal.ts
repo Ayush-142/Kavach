@@ -2,7 +2,7 @@ import { runStage1Heuristics } from "@kavach/core";
 import { loadSplit } from "./splitLoader.js";
 
 /**
- * Phase 4 plan, S1 pre-work: does `train`'s attack pool (hackaprompt + deepset only -
+ * Does `train`'s attack pool (hackaprompt + deepset only -
  * zero jbb_pair/jbb_jbc/jbb_gcg rows, per data/SOURCES.md SS6) contain any indirect,
  * learnable paraphrase/evasive signal a fine-tune could pick up, or is the "92% other
  * family" fact from SOURCES.md SS5 just a taxonomy residual (the keyword tagger didn't

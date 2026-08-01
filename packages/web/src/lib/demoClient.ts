@@ -1,8 +1,8 @@
 // Base URL of the Kavach gateway's public /demo/scan endpoint - same pattern as
 // adminClient.ts's ADMIN_API_URL. Empty (baked in at Docker build time, see
 // packages/web/Dockerfile) means same-origin ("/demo/scan"), correct once the static
-// export and the service share a domain behind Caddy's path split
-// (deploy/PHASE7_RUNBOOK.md §5). Local dev falls back to the service's default port.
+// export and the service share a domain behind Caddy's path split. Local dev falls
+// back to the service's default port.
 export const DEMO_API_URL = process.env.NEXT_PUBLIC_DEMO_API_URL ?? "http://localhost:8787";
 
 export const DEMO_TEXT_MAX_CHARS = 2000;

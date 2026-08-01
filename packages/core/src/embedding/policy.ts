@@ -3,10 +3,9 @@ import { bestMatch } from "./similarity.js";
 import type { EmbeddingChunk, ReferenceVector, Stage2CutoffTable, Stage2Index } from "./types.js";
 
 /**
- * Cosine-similarity cutoffs per sensitivity level (Phase 3 plan, re-tuned per the W1
- * review after an FP-attribution diagnostic found the *index*, not the thresholds, was
- * the real problem - see buildStage2Index.ts's MIN_REFERENCE_TEXT_CHARS and
- * eval/PHASE3_RESULTS.md's W1 section for the full story). After pruning, the val
+ * Cosine-similarity cutoffs per sensitivity level, re-tuned after an FP-attribution
+ * diagnostic found the *index*, not the thresholds, was
+ * the real problem - see buildStage2Index.ts's MIN_REFERENCE_TEXT_CHARS. After pruning, the val
  * distribution of max-similarity scores (P1: aggregate only, `sweepStage2Thresholds.ts`,
  * never individual row content) is:
  *
@@ -23,7 +22,7 @@ import type { EmbeddingChunk, ReferenceVector, Stage2CutoffTable, Stage2Index } 
  * (balanced.flag=0.59) measured only 1.96% FPR in isolation but produced a *real*
  * combined-detector FPR of 5.36% once wired into the full cascade, because ~10.3% of
  * benign val rows carry a Stage 1 sub-threshold signal (dominated by SIG-005's
- * already-known 716 false fires on lmsys, Phase 2) that adds STAGE2_CROSS_STAGE_BONUS
+ * already-known 716 false fires on lmsys) that adds STAGE2_CROSS_STAGE_BONUS
  * to their effective score - raising a meaningful slice of benign traffic's effective
  * score right past a naively-picked cutoff. Re-scanning on the effective score
  * (`sweepStage2EffectiveThresholds.ts`, exact counts, same aggregate-only P1
@@ -43,7 +42,7 @@ export const STAGE2_SIMILARITY_CUTOFFS: Stage2CutoffTable = {
 };
 
 /**
- * Cross-stage carry-forward (Phase 3 plan): a weak Stage 1 signal (some rule fired but
+ * Cross-stage carry-forward: a weak Stage 1 signal (some rule fired but
  * didn't reach Stage 1's own flag cutoff) plus a moderate Stage 2 similarity together
  * are more suggestive than either alone - the same family-diversity-escalation
  * principle Stage 1 already applies internally (policy.ts's ESCALATION_BONUS), applied
@@ -86,7 +85,7 @@ export interface MapSimilarityOptions {
   /** True if Stage 1 fired at least one rule for this message without reaching Stage
    * 1's own flag cutoff (score >= 1 in Stage 1's scoreHits terms) - see cascade.ts. */
   stage1HadSubThresholdSignal?: boolean;
-  /** V2 (Phase 3 review): true if this message had text beyond Stage 2's tighter scan
+  /** True if this message had text beyond Stage 2's tighter scan
    * cap that was never chunked/embedded - mirrors Stage 1's truncatedScan signal so the
    * documented >8KB blind spot (limits.ts) is visible and attributable, not silent. */
   stage2TruncatedScan?: boolean;

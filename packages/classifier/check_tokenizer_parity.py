@@ -1,4 +1,4 @@
-"""C2 (Phase 4 plan): tokenizer parity check, the classifier analogue of Stage 2's
+"""Tokenizer parity check, the classifier analogue of Stage 2's
 weights-hash check. DeBERTa-v3 uses a SentencePiece tokenizer, and the most common
 way a DeBERTaV3 ONNX deployment silently loses accuracy is a tokenizer mismatch
 between the reference/training environment (HF `transformers.AutoTokenizer`) and the

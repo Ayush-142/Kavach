@@ -1,8 +1,8 @@
 """Acquire LMSYS-Chat-1M from HuggingFace (gated - requires HF_TOKEN in
 eval/scripts/.env from an account that has accepted the dataset's terms).
 
-The full dataset is 6 parquet shards (~1.49GB total, ~1M conversations). Phase 0 only
-needs a real sample sufficient for: (a) bulk benign volume (thousands, not millions),
+The full dataset is 6 parquet shards (~1.49GB total, ~1M conversations). The corpus-build
+/ eval-harness work only needs a real sample sufficient for: (a) bulk benign volume (thousands, not millions),
 (b) keyword-mined hard negatives, (c) real assistant-turn text for output-side "clean
 response" fixtures. Downloading one of six official shards (~166k conversations) is a
 deliberate, documented scoping decision - not the full 1M-conversation set - rather than

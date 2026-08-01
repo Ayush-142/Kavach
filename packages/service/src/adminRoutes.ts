@@ -21,7 +21,7 @@ function isValidWindow(w: unknown): w is StatsWindow {
 }
 
 /**
- * Phase 6 admin API. Registered by server.ts inside an encapsulated /admin plugin scope
+ * Admin API. Registered by server.ts inside an encapsulated /admin plugin scope
  * (CORS + requireAdminToken preHandler already applied there) - this module only wires
  * routes to adminQueries.ts, no auth logic of its own.
  */

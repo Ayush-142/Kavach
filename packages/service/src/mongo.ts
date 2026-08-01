@@ -14,16 +14,16 @@ export interface KeyDocument {
    */
   upstreamKeyRef: string;
   /**
-   * Phase 2 (plan P5): when false, the cascade is skipped entirely and the request
-   * follows the exact Phase 1 passthrough code path. Default true when the field is
-   * absent (existing Phase-1-seeded keys keep detection on) - see resolveDetectionEnabled
-   * in cascade.ts. Exists so the Phase 1 "overhead of nothing" baseline stays
-   * independently re-measurable with a real key rather than becoming an unreproducible
-   * historical number (KAVACH_ARCHITECTURE.md §9 Phase 2 acceptance criteria).
+   * When false, the cascade is skipped entirely and the request
+   * follows the exact passthrough-proxy code path. Default true when the field is
+   * absent (existing keys seeded before detection existed keep detection on) - see
+   * resolveDetectionEnabled in cascade.ts. Exists so the passthrough proxy's "overhead
+   * of nothing" baseline stays independently re-measurable with a real key rather than
+   * becoming an unreproducible historical number (KAVACH_ARCHITECTURE.md §9).
    */
   detectionEnabled?: boolean;
-  /** Phase 6: human-readable name for the dashboard - apiKeyHash alone is poor UX for a
-   * key list. Optional, backward-compatible with pre-Phase-6-seeded keys. */
+  /** Human-readable name for the dashboard - apiKeyHash alone is poor UX for a
+   * key list. Optional, backward-compatible with keys seeded before this field existed. */
   label?: string;
 }
 
@@ -56,14 +56,14 @@ export interface RequestLogDocument {
     request: string;
     response: string;
   };
-  /** Phase 6: parsed from the upstream response's `usage` field when present (never
+  /** Parsed from the upstream response's `usage` field when present (never
    * fabricated - absent when the upstream didn't include it, e.g. most streaming
    * responses without `stream_options.include_usage`). */
   usage?: UsageInfo;
-  /** Phase 6: the key's upstream at request time - denormalized onto the doc (same
+  /** The key's upstream at request time - denormalized onto the doc (same
    * pattern as verdict/resolvedAtStage) so cost aggregation is a pure $sum, no $lookup. */
   upstreamBaseUrl?: string;
-  /** Phase 6: usage.totalTokens * the configured $/1M rate for upstreamBaseUrl. Absent
+  /** usage.totalTokens * the configured $/1M rate for upstreamBaseUrl. Absent
    * (never 0) when usage or a configured rate is unavailable - an estimate, not billed
    * truth, computed under whatever rate table was configured at write time. */
   estimatedCostUsd?: number;
@@ -71,7 +71,7 @@ export interface RequestLogDocument {
 
 let client: MongoClient | undefined;
 
-// Phase 7 fault injection (Scenario C, §1) found the driver's 30s default
+// Deployment fault-injection testing (Scenario C) found the driver's 30s default
 // serverSelectionTimeoutMS on the critical resolveKeyConfig path (config.ts) - a
 // never-cached key blocked for 30s before returning its clean kavach_unavailable 503.
 // 5000ms is generous for a same-network compose Mongo and applies client-wide: it also
@@ -136,7 +136,7 @@ export async function pingMongo(): Promise<boolean> {
   }
 }
 
-// Phase 6: flagged requests are the review queue's entire reason to exist, so they must
+// Flagged requests are the review queue's entire reason to exist, so they must
 // survive past REQUEST_LOG_RETENTION_DAYS - a partial TTL index excludes them. Mongo's
 // partialFilterExpression only supports equality/$eq/$exists/$gt(e)/$lt(e)/$type/$and/
 // $or/$in - not $ne - so the predicate is expressed as the positive set of verdicts that
@@ -144,12 +144,12 @@ export async function pingMongo(): Promise<boolean> {
 const REQUEST_LOG_TTL_PARTIAL_FILTER = { verdict: { $in: ["allow", "block"] } } as const;
 
 /**
- * Phase 7: `requests` stores full request/response bodies (redacted, but still real
+ * `requests` stores full request/response bodies (redacted, but still real
  * text) with no retention bound - unbounded disk growth on a shared, disk-constrained
  * VM. A TTL index expires documents `REQUEST_LOG_RETENTION_DAYS` after `tsIn`;
  * MongoDB's background TTL monitor handles the actual deletion, not application code.
  *
- * Phase 6: the index is partial (see REQUEST_LOG_TTL_PARTIAL_FILTER above), which means
+ * The index is partial (see REQUEST_LOG_TTL_PARTIAL_FILTER above), which means
  * `createIndex` is no longer safely idempotent across a definition change the way a
  * plain TTL index is - Mongo throws IndexOptionsConflict (error 85) if the same key spec
  * already exists with different options (expireAfterSeconds OR partialFilterExpression).
@@ -176,7 +176,7 @@ export async function ensureRequestLogTtlIndex(): Promise<void> {
 }
 
 /**
- * Phase 6: review queue (`verdict:"flag"`, sorted by recency) and per-key stats
+ * Review queue (`verdict:"flag"`, sorted by recency) and per-key stats
  * (`keyId` + `tsIn` range, then grouped/aggregated) are new query shapes that the
  * existing single-field `tsIn` TTL index doesn't serve well. Separate from the TTL
  * index deliberately - Mongo requires TTL indexes to be single-field, so these can't be
@@ -189,7 +189,7 @@ export async function ensureRequestIndexes(): Promise<void> {
 }
 
 /**
- * Phase 6: `apiKeyHash` had no index at all before the admin API made it an
+ * `apiKeyHash` had no index at all before the admin API made it an
  * interactively-hit route parameter (GET/PATCH /admin/keys/:keyId) - closes a
  * pre-existing gap (full collection scan on every proxy request's cache-miss lookup,
  * and no guarantee against two key documents silently sharing a hash).

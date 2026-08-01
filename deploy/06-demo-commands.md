@@ -1,4 +1,4 @@
-# Phase 7 §6 — demo video: exact commands
+# Demo video: exact commands
 
 Staging doc only — recording itself is manual. Everything below was sanity-run live
 against the deployed gateway (`kavach-ayush.duckdns.org`) on 2026-07-31/08-01; outputs

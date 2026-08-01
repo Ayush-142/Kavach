@@ -5,13 +5,13 @@ import type { Stage2Runtime } from "./cascade.js";
 import { ENV } from "./env.js";
 
 /**
- * Phase 3: the Stage 2 reference index lives at eval/data/stage2_index.json - built by
+ * The Stage 2 reference index lives at eval/data/stage2_index.json - built by
  * eval/harness/src/buildStage2Index.ts, train-only. Reaching from packages/service into
  * eval/data is a known, stated v1 gap (KAVACH_ARCHITECTURE.md §8): eval/data is
  * gitignored (data/SOURCES.md §7), so a real deployment needs the index file shipped as
  * part of the deployed artifact rather than assumed present at this path.
  *
- * Phase 7: fixed via STAGE2_INDEX_PATH (env.ts) - a deployment bind-mounts the built
+ * Fixed via STAGE2_INDEX_PATH (env.ts) - a deployment bind-mounts the built
  * index file wherever it lives on the host and points this at it explicitly. Falls back
  * to the repo-relative computed path (unchanged local-dev behavior) when unset.
  * Compiled location is dist/src/stage2Runtime.js - packages/service root is two levels
@@ -52,7 +52,7 @@ async function buildRuntime(embedderLoader: () => Promise<Embedder>): Promise<St
       throw new Error(
         `Stage 2 index was built from a different model artifact than the one just loaded ` +
           `(index sha256=${index.metadata.weightsSha256}, runtime sha256=${runtimeWeightsSha256}). ` +
-          `Similarity thresholds are only valid for the exact artifact they were tuned on (B2, Phase 3 review).`,
+          `Similarity thresholds are only valid for the exact artifact they were tuned on.`,
       );
     }
     return { embedder, index };
