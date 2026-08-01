@@ -37,6 +37,10 @@ COPY packages/web packages/web
 # (cross-origin, ADMIN_UI_ORIGIN's CORS allowlist - unaffected by this).
 ARG NEXT_PUBLIC_ADMIN_API_URL=
 ENV NEXT_PUBLIC_ADMIN_API_URL=$NEXT_PUBLIC_ADMIN_API_URL
+# Same pattern for the public /demo/scan playground - empty means same-origin
+# (`/demo/scan`), correct under the deployed Caddy path split (PHASE7_RUNBOOK.md §5).
+ARG NEXT_PUBLIC_DEMO_API_URL=
+ENV NEXT_PUBLIC_DEMO_API_URL=$NEXT_PUBLIC_DEMO_API_URL
 RUN npm run build -w packages/web
 
 # Nothing in this repo needs the build stage's 700MB+ node_modules (dominated by

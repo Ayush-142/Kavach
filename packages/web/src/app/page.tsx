@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import Playground from "./Playground";
 
 const containerStyle: CSSProperties = {
   maxWidth: 780,
@@ -41,6 +42,8 @@ export default function LandingPage() {
           Gemini&apos;s OpenAI-compat API) with no changes to request/response shape for legitimate requests.
         </p>
       </header>
+
+      <Playground />
 
       <section style={cardStyle}>
         <h2 style={{ fontSize: "1.1rem", marginTop: 0 }}>How detection works: a two-stage cascade</h2>

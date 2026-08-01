@@ -15,6 +15,7 @@ import { loadOutputScanRuntime, type OutputScanRuntime } from "./outputScanRunti
 import { generateCanaryToken, injectCanary, type OutputScanConfig } from "./outputScan.js";
 import { requireAdminToken } from "./adminAuth.js";
 import { registerAdminRoutes } from "./adminRoutes.js";
+import { registerDemoScanRoute } from "./demoScan.js";
 
 /** Mutable holder so a background load (Phase 7) can swap the runtime in after
  * `app.listen()` without the route handler or /health closing over a stale snapshot. */
@@ -52,6 +53,13 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
     // level, JSON to stdout - exactly what `docker logs` captures.
     logger: true,
     bodyLimit: ENV.BODY_LIMIT_BYTES, // R3: deliberate limit for real LLM payloads
+    // Phase: /demo/scan's per-IP rate limiting needs the real client IP, not Caddy's
+    // (the deployed VM puts Caddy in front of this service - see PHASE7_RUNBOOK.md §5).
+    // Caddy's reverse_proxy sets X-Forwarded-For by default; trustProxy makes
+    // req.ip read it instead of the immediate socket peer. No other route reads
+    // req.ip today (/v1 auth is per-key, not IP-based), so this has no effect on
+    // existing behavior.
+    trustProxy: true,
   }) as unknown as KavachServer;
   app.stage2Box = { current: stage2 };
   app.outputScanBox = { current: outputScanRuntime };
@@ -106,6 +114,42 @@ export function buildServer(stage2: Stage2Runtime | null = null, outputScanRunti
       registerAdminRoutes(adminApp);
     },
     { prefix: "/admin" },
+  );
+
+  // Public, unauthenticated landing-page playground - detection-only, isolated in its
+  // own encapsulated plugin scope (same isolation pattern as /admin above) so its CORS
+  // registration can never apply to /v1 or /health. See demoScan.ts's top-of-file
+  // comment for the hard "never reaches upstream forwarding" constraint and how it's
+  // proven by test.
+  app.register(
+    async (demoApp) => {
+      // Public read-only detection endpoint, no cookies/credentials involved - reflect
+      // any origin rather than tying it to ADMIN_UI_ORIGIN, which is a distinct,
+      // credentialed surface.
+      await demoApp.register(cors, { origin: true, methods: ["POST", "OPTIONS"] });
+
+      // Locally-scoped error handler, deliberately NOT touching the root
+      // app.setErrorHandler above (which always forces 503, including for a
+      // too-large-body error - correct for /v1 today, but the task's own spec requires
+      // a real 413 here). Fastify's plugin encapsulation makes this handler apply only
+      // to routes registered on demoApp (i.e. /demo/*) - it structurally cannot affect
+      // /v1, /health, or /admin, the same guarantee the /admin block above already
+      // relies on for its own CORS/auth scoping.
+      demoApp.setErrorHandler((err, req, reply) => {
+        const fastifyErr = err as { code?: string };
+        if (fastifyErr.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+          reply
+            .code(413)
+            .send({ error: { message: "Playground text is too long - max 2KB per request.", type: "kavach_demo_payload_too_large" } });
+          return;
+        }
+        req.log.warn({ err }, "invalid /demo/scan request");
+        reply.code(400).send({ error: { message: "invalid request body", type: "kavach_demo_invalid_request" } });
+      });
+
+      registerDemoScanRoute(demoApp, () => app.stage2Box.current);
+    },
+    { prefix: "/demo" },
   );
 
   app.post("/v1/chat/completions", async (req, reply) => {

@@ -11,6 +11,7 @@ npm-debug.log*
 # Next.js (packages/web)
 .next/
 next-env.d.ts
+out/
 
 # Python
 .venv/

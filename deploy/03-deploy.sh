@@ -161,6 +161,7 @@ echo "== [2/7] building & exporting the web landing page =="
 ssh "$HOST" "cd $REMOTE_DIR && docker buildx build -f packages/web/Dockerfile \
   --target web-export --build-arg NODE_OPTIONS=--max-old-space-size=2048 \
   --build-arg NEXT_PUBLIC_ADMIN_API_URL= \
+  --build-arg NEXT_PUBLIC_DEMO_API_URL= \
   --output type=local,dest=/tmp/kavach-web-out ."
 # rm -rf before repopulating, not an in-place overlay merge - an overlay never deletes
 # files a since-changed export no longer produces (e.g. a removed route's old HTML
@@ -213,11 +214,12 @@ echo "wrote $REMOTE_DIR/.env and $REMOTE_DIR/packages/service/.env on the VM, mo
 
 echo ""
 echo "== [5/7] writing Caddyfile (validated) and reloading Caddy =="
-# /health, /v1/*, /admin/* -> service container, unchanged from before this split.
-# Everything else -> the static export from step 2. Bare /admin or /v1 (no subpath)
-# fall through to the static site - every admin route is a subpath (never bare
-# /admin), so this is harmless today, but would silently lose to the API if
-# packages/web ever added a page at exactly /admin, /v1, or /health.
+# /health, /v1/*, /admin/*, /demo/* -> service container, unchanged from before this
+# split (demo/* added for the landing-page playground). Everything else -> the static
+# export from step 2. Bare /admin, /v1, or /demo (no subpath) fall through to the
+# static site - every route under these prefixes is a subpath (never bare /admin,
+# /demo), so this is harmless today, but would silently lose to the API if packages/web
+# ever added a page at exactly /admin, /v1, /demo, or /health.
 ssh "$HOST" "cat > /tmp/Caddyfile.new" <<EOF
 ${DOMAIN} {
     handle /health {
@@ -227,6 +229,9 @@ ${DOMAIN} {
         reverse_proxy 127.0.0.1:8787
     }
     handle /admin/* {
+        reverse_proxy 127.0.0.1:8787
+    }
+    handle /demo/* {
         reverse_proxy 127.0.0.1:8787
     }
     handle {
