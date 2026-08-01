@@ -99,6 +99,29 @@ if [ -z "${MONGO_ROOT_PASSWORD:-}" ]; then
   fi
 fi
 
+# Root-cause fix (found 2026-08-01, BUGLOG-class incident): this block MUST run before
+# step [1/7]'s `rm -rf $REMOTE_DIR`, same as MONGO_ROOT_PASSWORD's block above. It was
+# originally added (commit f7c4019) positioned inside step [4/7] instead - AFTER the
+# wipe - which made it dead code: by the time it ran, $REMOTE_DIR/packages/service/.env
+# had already been deleted by the wipe and freshly re-extracted from a tarball that
+# itself excludes .env/.env.* (see TAR_EXCLUDES below), so the file never existed for
+# the grep to find, on every single run, regardless of what was actually deployed
+# previously. That commit's own tar-overlay-staleness fix (the rm -rf itself) is what
+# silently destroyed a real ADMIN_TOKEN that had been deployed during Phase 6 staging -
+# the reuse logic that was supposed to prevent exactly that loss never had a chance to
+# run correctly. Moving it here, alongside MONGO_ROOT_PASSWORD's identical pattern,
+# fixes the ordering for this variable and any future secret that needs the same
+# reuse-before-wipe treatment.
+if [ -z "${ADMIN_TOKEN:-}" ]; then
+  EXISTING_ADMIN_TOKEN="$(ssh "$HOST" "grep '^ADMIN_TOKEN=' $REMOTE_DIR/packages/service/.env 2>/dev/null | cut -d= -f2-" || true)"
+  if [ -n "$EXISTING_ADMIN_TOKEN" ]; then
+    ADMIN_TOKEN="$EXISTING_ADMIN_TOKEN"
+    echo "ADMIN_TOKEN not set - reusing the value already deployed on the VM"
+  else
+    echo "ADMIN_TOKEN not set and none found already deployed - /admin/* routes will be disabled (env.ts)"
+  fi
+fi
+
 echo ""
 echo "== [1/7] tar repo -> $HOST:$REMOTE_DIR =="
 # Excludes mirror .dockerignore's intent (secrets, build output, deps, eval corpora),
@@ -182,23 +205,11 @@ ssh "$HOST" "ls -lh $REMOTE_DIR/deploy/stage2_index.json"
 
 echo ""
 echo "== [4/7] generating .env files on the VM (secrets injected over ssh, never logged) =="
-# Bug found via this deploy: this step unconditionally overwrites
-# packages/service/.env every run, and (unlike MONGO_ROOT_PASSWORD above) ADMIN_TOKEN
-# previously had no reuse logic at all - a redeploy run without ADMIN_TOKEN set in the
-# calling shell silently dropped whatever was already configured, breaking the admin
-# dashboard with no warning (discovered as a live regression: /admin/keys went from a
-# working 401-on-no-token to 503 admin API not configured after an otherwise-unrelated
-# redeploy). Same reuse pattern as MONGO_ROOT_PASSWORD: if not set locally, read
-# whatever's already deployed and keep it - never printed.
-if [ -z "${ADMIN_TOKEN:-}" ]; then
-  EXISTING_ADMIN_TOKEN="$(ssh "$HOST" "grep '^ADMIN_TOKEN=' $REMOTE_DIR/packages/service/.env 2>/dev/null | cut -d= -f2-" || true)"
-  if [ -n "$EXISTING_ADMIN_TOKEN" ]; then
-    ADMIN_TOKEN="$EXISTING_ADMIN_TOKEN"
-    echo "ADMIN_TOKEN not set - reusing the value already deployed on the VM"
-  else
-    echo "ADMIN_TOKEN not set and none found already deployed - /admin/* routes will be disabled (env.ts)"
-  fi
-fi
+# ADMIN_TOKEN's reuse-check now runs before step [1/7] (see the block near
+# MONGO_ROOT_PASSWORD above) - it used to live here, after the wipe that deletes the
+# very file it read from, which made it a no-op. Kept only as a comment pointer so a
+# future reader searching for "ADMIN_TOKEN" near the .env-writing step finds the real
+# location instead of assuming it's missing.
 ssh "$HOST" "cat > $REMOTE_DIR/.env" <<EOF
 MONGO_ROOT_USERNAME=${MONGO_ROOT_USERNAME}
 MONGO_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD}

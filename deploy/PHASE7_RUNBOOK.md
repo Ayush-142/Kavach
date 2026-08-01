@@ -69,6 +69,19 @@ script doesn't touch DNS).
   `default-allow-ssh` rule — **the script does not open port 22 itself.** This is a
   deliberate difference from an AWS security-group draft, where an inbound SSH rule on
   22 would normally be added explicitly; on GCP nothing extra is needed here.
+- **`packages/service` itself binds `0.0.0.0:8787` and `docker-compose.yml` publishes
+  that port on the host (`127.0.0.1:8787->8787/tcp`), but the firewall above never opens
+  `tcp:8787` to the internet** — the only path in is `80`/`443` through Caddy. `server.ts`
+  sets Fastify's `trustProxy: true` (added for `/demo/scan`'s per-IP rate limiting, which
+  needs the real client IP from `X-Forwarded-For` rather than Caddy's own loopback
+  address) — that is only a safe default because the service is not directly reachable
+  from outside, so the only party able to set `X-Forwarded-For` on an inbound connection
+  is Caddy itself. **If port 8787 (or any port the service listens on) is ever exposed
+  directly to the internet in the future** — a firewall rule change, a different reverse
+  proxy setup, a debugging port-forward left open — `trustProxy: true` would let an
+  external client spoof its own `X-Forwarded-For` and evade or corrupt the per-IP rate
+  limiter (and any future logic that trusts `req.ip`). Re-check this assumption before
+  changing the firewall rules `01-provision.sh` creates.
 
 ### 0b. VM-side setup — `deploy/02-vm-setup.sh`
 
