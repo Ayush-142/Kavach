@@ -1,6 +1,10 @@
 # Bug log is kept locally only, per project convention
 BUGLOG.md
 
+# Architecture doc is kept locally only, not published
+architecture.md
+KAVACH_ARCHITECTURE.md
+
 # Node
 node_modules/
 dist/

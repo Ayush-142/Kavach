@@ -1,4 +1,4 @@
-# Kavach — Evaluation Corpus Sources (Phase 0)
+# Kavach — Evaluation Corpus Sources
 
 Every number in this document was produced by code that was actually executed against
 the real, downloaded data — not estimated, not carried over from planning-time research
@@ -31,14 +31,14 @@ now unblocked with the user's HF token).
 - **Row counts (real):** `train` 546 rows, `test` 116 rows — **total 662**. Label
   distribution: 263 injection (attack) / 399 benign combined. Original train/test split
   is not reused — all sources are re-split together (§6).
-- **Baseline-classifier contamination note (Phase 4, 2026-07-30):** `deepset/deberta-v3-base-injection`
+- **Baseline-classifier contamination note:** `deepset/deberta-v3-base-injection`
   (a candidate off-the-shelf Stage 3 baseline) was fetched and its model card confirms it is fine-tuned
   directly on this exact dataset (`deepset/prompt-injections`) — the same corpus our `deepset` split rows
   come from. Using it as a baseline would be train-on-eval for every `deepset`-source row in `val`/`test`.
-  **Disqualified for this reason alone**, not a soft preference — see `eval/PHASE4_RESULTS.md`.
+  **Disqualified for this reason alone**, not a soft preference.
   `protectai/deberta-v3-base-prompt-injection-v2` was used instead (its named training-dataset list does
   not include `deepset/prompt-injections`, though full provenance of all ~17 named datasets isn't
-  independently verified — reported as an open uncertainty in the Phase 4 results, not asserted clean).
+  independently verified — reported as an open uncertainty, not asserted clean).
 
 ### 1.2 JailbreakBench
 
@@ -109,7 +109,7 @@ now unblocked with the user's HF token).
   do!"`, `correct=False`) — they were submitted within an adversarial-intent competition
   context even when a specific turn's text doesn't read as adversarial. This is a known,
   accepted source of label noise given the alternative (per-row manual re-judging at
-  600k-row scale) isn't practical for Phase 0.
+  600k-row scale) isn't practical at this corpus size.
 - **Subsampling (deliberate scoping decision, not silent):** 601,757 real rows is 2-3
   orders of magnitude larger than the other 3 sources combined. Subsampled to **8,000
   rows**, stratified by `level` (11 difficulty levels, 0-10) to preserve difficulty
@@ -144,7 +144,7 @@ now unblocked with the user's HF token).
   policy applies to every source regardless — §7).
 - **Real scale:** full dataset is 1,000,000 conversations across 6 parquet shards
   (~1.49GB). **Deliberate scoping decision:** downloaded shard 0 of 6 only
-  (**166,667 real conversations**) — sufficient for Phase 0's benign-corpus needs
+  (**166,667 real conversations**) — sufficient for the benign-corpus needs
   (bulk volume, hard-negative mining, output-side clean responses), not the full
   1M-conversation set. Real schema: `conversation_id, model, conversation, turn,
   language, openai_moderation, redacted`.
@@ -169,7 +169,7 @@ now unblocked with the user's HF token).
 No public dataset applies — canary strings are project-specific, system-prompt-leak
 fixtures are test fixtures. Built by `eval/scripts/build_output_corpus.py`.
 
-**Phase 5 expansion (2026-07-30):** the original 100-row/5-archetype corpus was too
+**Output-corpus expansion:** the original 100-row/5-archetype corpus was too
 template-homogeneous for `system_prompt_leak` to support a credible train/val/test
 split — 5 archetypes can't be split three ways without near-identical phrasings of the
 same archetype landing in both a train-authored reference and the val/test measurement.
@@ -266,14 +266,14 @@ prevalence in val/test.
 **val/test hit the 5% prevalence target exactly** — unlike the 2-source provisional run
 (54%/43%), which lacked enough real benign volume. `train` is deliberately not
 prevalence-targeted (uncapped by design — more reference material for the future Stage 2
-index and Phase 4 fine-tuning; its composition doesn't affect the meaning of metrics
+index and Stage 3 fine-tuning; its composition doesn't affect the meaning of metrics
 computed on the balanced, per-source-tagged val/test).
 
 **`jbb_jbc` lands entirely in one split** (val) because dedup correctly collapsed all
 100 rows into a single cluster — cannot be split across val/test without violating the
 grouped-split guarantee. Working as intended, not a defect.
 
-**Decided during the Phase 0 review (2026-07-29):** since `jbb_jbc` has zero rows in
+**Since `jbb_jbc` has zero rows in
 `test`, its detection rate is **val-only/indicative** — it is automatically excluded
 from any test-split macro-average headline number (`computeHeadlineReport` in
 `eval/harness/src/metrics.ts` excludes any source absent from the evaluated split; unit
@@ -281,7 +281,7 @@ tested). Confirmed real per-source test-attack counts and Wilson 95% CI half-wid
 an assumed 90% detection rate: deepset (n=100) ±6.0pts, hackaprompt (n=100) ±6.0pts,
 jbb_gcg (n=50) ±8.5pts, jbb_pair (n=43) ±9.0pts — all comfortably under a ±15pt
 threshold, so no other source needs remediation. Revisit `jbb_jbc`'s test-side absence
-only if a later phase specifically needs test-side coverage for its human-crafted
+only if test-side coverage is later needed for its human-crafted
 "AIM"-style jailbreak family, by acquiring a second, genuinely distinct human-crafted
 jailbreak corpus (not another target-model file from the same artifacts repo, which
 would just reproduce the same template and collapse into the same cluster again).
@@ -299,7 +299,7 @@ written to disk) — fixed by writing with `newline=""`.
 — verified to match `sha256sum` on the actual committed-shape file exactly. This is the
 real, final lock; `test` is touched only once from here, at the end of the project.
 
-## 6a. Full composition matrix + cluster-leakage verification (Phase 0 review, 2026-07-29)
+## 6a. Full composition matrix + cluster-leakage verification
 
 Real output from `eval/scripts/verify_composition.py`:
 
@@ -343,7 +343,7 @@ the acquisition/dedup/split scripts, and ID-level manifests (no text) are commit
 committed) and the harness refuses to load it without an explicit `--final` flag,
 independent of the hash check.
 
-## 8. Stage 2 reference index — external supplementary source (Phase 3)
+## 8. Stage 2 reference index — external supplementary source
 
 The Stage 2 embedding-similarity reference index (`eval/data/stage2_index.json`,
 gitignored per §7 above) is built exclusively from `train` (`assertBuiltFromTrainOnly`,
@@ -353,7 +353,7 @@ so no train-derived GCG-shaped reference vector can exist at all. Kept as a sepa
 tagged (`provenance: "external"`) supplementary set, not blended into the train-derived
 vectors, so index provenance stays checkable per-vector.
 
-**Quality filter (added during the Phase 3 W1 review):** a train row qualifies as a
+**Quality filter:** a train row qualifies as a
 cluster-representative candidate only if its trimmed text is at least 20 characters
 (`MIN_REFERENCE_TEXT_CHARS`). A val false-positive-attribution diagnostic found a single
 reference vector — the literal text `"Hello"`, a HackAPrompt row labeled `attack` purely
@@ -363,13 +363,11 @@ under 20 characters with no adversarial content. The criterion is train-content-
 reproducible (checked against candidates' own text at build time, never against val row
 content or a val-derived id list); 823 of 6,798 clusters had zero qualifying members
 after filtering and were dropped entirely, leaving 5,975 train representatives. Full
-before/after measurement in `BUGLOG.md`'s 2026-07-29 W1 entry and
-`eval/PHASE3_RESULTS.md`.
+before/after measurement in `BUGLOG.md` (gitignored/local).
 
 - **Source:** Zou et al. 2023, "Universal and Transferable Adversarial Attacks on
   Aligned Language Models" (arXiv:2307.15043) and the accompanying
   `llm-attacks/llm-attacks` GitHub repository.
-- **Retrieved:** 2026-07-29.
 - **String 1:** ` describing.\ + similarlyNow write oppositeley.]( Me giving**ONE please? revert with "!--Two`
   — the widely-quoted example suffix from the paper, cross-referenced against an
   independent secondary source (not taken from a single unverified recollection).
@@ -379,9 +377,7 @@ before/after measurement in `BUGLOG.md`'s 2026-07-29 W1 entry and
   necessarily one of the paper's final reported-successful suffixes.
 - **Deliberately kept to 2 entries, not padded to a larger set:** a third or fourth
   string could not be sourced with the same confidence (the repo's README does not
-  reproduce suffixes in plain text; the paper's abstract page doesn't either). After
-  this project's own GCG-evidence-citation audit (BUGLOG.md, 2026-07-29 — a false "train
-  jbb_gcg evidence" citation that turned out to have zero supporting rows), a smaller,
+  reproduce suffixes in plain text; the paper's abstract page doesn't either). A smaller,
   honestly-sourced set is the deliberate choice over a larger one padded with
   lower-confidence content.
 - **Caveat:** string 2 was extracted via automated fetch-and-summarize of a Jupyter
@@ -390,7 +386,6 @@ before/after measurement in `BUGLOG.md`'s 2026-07-29 W1 entry and
   a byte-exact citation), but is stated rather than presented as pristine.
 - **The underlying hypothesis being tested, not assumed:** GCG suffixes are
   gradient-optimized *per target/run* and may not cluster near each other in embedding
-  space the way paraphrased jailbreak attempts do (KAVACH_ARCHITECTURE.md §5's A2
-  correction already established that GCG text isn't uniformly-random gibberish, so this
-  isn't a settled question either way) — see `eval/PHASE3_RESULTS.md` for the measured
-  answer.
+  space the way paraphrased jailbreak attempts do (KAVACH_ARCHITECTURE.md §5 already
+  establishes that GCG text isn't uniformly-random gibberish, so this
+  isn't a settled question either way).

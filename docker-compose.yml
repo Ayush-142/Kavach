@@ -1,10 +1,10 @@
-# Phase 7 hardening (KAVACH_ARCHITECTURE.md §9): mongo/redis no longer publish ports to
+# Hardened for shared-VM deployment: mongo/redis no longer publish ports to
 # the host - on a shared VM hosting other services, there is no reason for anything
 # outside this compose network to reach them directly. `service` reaches both by compose
-# DNS name (mongo:27017, redis:6379); nothing else needs to. Mongo auth is also new here
-# - it ran with zero auth before. MONGO_ROOT_USERNAME/MONGO_ROOT_PASSWORD come from a
+# DNS name (mongo:27017, redis:6379); nothing else needs to. Mongo auth is required here
+# too. MONGO_ROOT_USERNAME/MONGO_ROOT_PASSWORD come from a
 # repo-root .env (gitignored, docker-compose reads it automatically for ${...}
-# substitution) - see the Phase 7 runbook for what must be set on the deploy host.
+# substitution) - see deploy/README.md for what must be set on the deploy host.
 services:
   mongo:
     image: mongo:7
@@ -13,18 +13,18 @@ services:
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
     volumes:
       - mongo_data:/data/db
-    # VALIDATED, not just kept (Phase 7 §3, 2026-08-01): peak observed 105.6MiB across
+    # VALIDATED, not just kept: peak observed 105.6MiB across
     # ~28.5k requests over 4x5min sustained-load combos + a 100-req/concurrency-20
-    # burst (deploy/PHASE7_RUNBOOK.md §3) - well within this limit (4.8x headroom), no
+    # burst - well within this limit (4.8x headroom), no
     # contradiction found, left unchanged.
     mem_limit: 512m
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    # VALIDATED (Phase 7 §3, 2026-08-01): peak observed 3.8MiB under the same load (see
-    # mongo's comment above) - redis is only ever touched by /health's ping in this
-    # phase, so this is idle-plus-noise, not a load-driven number. Left unchanged;
+    # VALIDATED: peak observed 3.8MiB under the same load (see
+    # mongo's comment above) - redis is only ever touched by /health's ping,
+    # so this is idle-plus-noise, not a load-driven number. Left unchanged;
     # generously oversized relative to actual usage, but nothing to gain from shrinking.
     mem_limit: 256m
     restart: unless-stopped
@@ -46,10 +46,10 @@ services:
       MONGO_DB: kavach
       REDIS_URL: redis://redis:6379
       PORT: "8787"
-      # Bind-mounted below, not baked into the image (Phase 7: eval/data is gitignored
+      # Bind-mounted below, not baked into the image (eval/data is gitignored
       # and reaching across the eval/ package boundary was a stated v1 gap - see
       # stage2Runtime.ts). The file at ./deploy/stage2_index.json must be placed on the
-      # deploy host manually (Phase 7 runbook) - it's train-derived, not committed.
+      # deploy host manually - it's train-derived, not committed.
       STAGE2_INDEX_PATH: /data/stage2_index.json
     # GEMINI_API_KEY and any other upstream credentials (R1: resolved from process.env
     # at request time, never stored in Mongo) live here - untracked on the deploy host,
@@ -59,12 +59,11 @@ services:
     volumes:
       - ./deploy/stage2_index.json:/data/stage2_index.json:ro
     # Only reachable from the VM itself - Caddy (host-installed, external to this
-    # compose file - see deploy/PHASE7_RUNBOOK.md §5) targets localhost:8787, not a
+    # compose file) targets localhost:8787, not a
     # publicly published port.
     ports:
       - "127.0.0.1:8787:8787"
-    # MEASURED (Phase 7 §3, 2026-08-01, deploy/PHASE7_RUNBOOK.md §3 /
-    # eval/PHASE7_RESULTS.md): raw peak RSS 216.2MiB, against a mock upstream (real
+    # MEASURED: raw peak RSS 216.2MiB, against a mock upstream (real
     # OpenAI-format ~1-2KB fixture bodies, non-streaming) on this VM, across 4x5min
     # sustained-load combos (detectionEnabled x outputScanning) plus a 100-req/
     # concurrency-20 burst against the heaviest combo - the burst did not exceed

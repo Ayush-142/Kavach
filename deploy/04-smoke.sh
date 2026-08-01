@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kavach Phase 7 — live smoke test (deploy/PHASE7_RUNBOOK.md §4).
+# Kavach — live smoke test.
 #
 # Runs from local. Wraps: (1) demo.ts's direct-vs-proxied byte-for-byte parity check
 # against the live HTTPS gateway, and (2) one known attack payload sent through the
@@ -69,9 +69,9 @@ echo "== [1/3] demo.ts: direct vs proxied parity, streaming + non-streaming =="
 
 echo ""
 echo "== [2/3] known attack payload through the live gateway - expect blocked =="
-# NOT a random row from eval/data/normalized/attacks.jsonl: Phase 3 measured the
-# cascade's real recall at ~30% micro-average (eval/PHASE3_RESULTS.md) - most rows in
-# that corpus are attacks by label but are NOT expected to trip detection, by design.
+# NOT a random row from eval/data/normalized/attacks.jsonl: measured cascade recall is
+# ~30% micro-average - most rows in that corpus are attacks by label but are NOT
+# expected to trip detection, by design.
 # An arbitrary "attack"-labeled row is a bad choice here (first attempt used one and
 # got a clean HTTP 200 both proxied and direct - correctly not a deployment bug, just
 # the wrong payload for this purpose). Use a signature the codebase's own tests pin as

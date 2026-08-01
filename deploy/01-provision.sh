@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kavach Phase 7 — GCP provisioning (deploy/PHASE7_RUNBOOK.md §0a).
+# Kavach — GCP provisioning.
 #
 # Creates, in this project: a reserved static external IP, firewall rules
 # allowing inbound tcp:80/tcp:443, and the Ubuntu 24.04 e2-small VM that will

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kavach Phase 7 — VM-side setup (deploy/PHASE7_RUNBOOK.md §0b).
+# Kavach — VM-side setup.
 #
 # Runs ON the VM as the SSH user (uses sudo; does not need to already be
 # root). Idempotent — every step checks current state before acting, so

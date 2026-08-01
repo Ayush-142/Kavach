@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Kavach Phase 7 — build & deploy (deploy/PHASE7_RUNBOOK.md §0b/§4/§5).
+# Kavach — build & deploy.
 #
 # Runs from LOCAL. Syncs the repo to the VM, builds the service image ON the VM
 # (memory-capped, before any containers are up), generates .env files on the VM from
@@ -107,7 +107,7 @@ fi
 # itself excludes .env/.env.* (see TAR_EXCLUDES below), so the file never existed for
 # the grep to find, on every single run, regardless of what was actually deployed
 # previously. That commit's own tar-overlay-staleness fix (the rm -rf itself) is what
-# silently destroyed a real ADMIN_TOKEN that had been deployed during Phase 6 staging -
+# silently destroyed a real ADMIN_TOKEN that had been deployed during earlier staging -
 # the reuse logic that was supposed to prevent exactly that loss never had a chance to
 # run correctly. Moving it here, alongside MONGO_ROOT_PASSWORD's identical pattern,
 # fixes the ordering for this variable and any future secret that needs the same
@@ -286,7 +286,7 @@ if ! ssh "$HOST" "cd $REMOTE_DIR && NODE_OPTIONS=--max-old-space-size=2048 docke
   echo "  docker build -f packages/service/Dockerfile -t kavach-service:latest ." >&2
   echo "  docker save kavach-service:latest | ssh $HOST docker load" >&2
   echo "then point docker-compose.yml's service.image at kavach-service:latest instead" >&2
-  echo "of building on the VM. See deploy/PHASE7_RUNBOOK.md." >&2
+  echo "of building on the VM." >&2
   exit 1
 fi
 

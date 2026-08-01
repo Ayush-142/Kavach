@@ -45,16 +45,15 @@ export type KavachServer = FastifyInstance & { stage2Box: Stage2Box; outputScanB
  */
 export function buildServer(stage2: Stage2Runtime | null = null, outputScanRuntime: OutputScanRuntime | null = null): KavachServer {
   const app = Fastify({
-    // Phase 7 finding (eval/PHASE7_RESULTS.md): without this, Fastify's default
-    // logger is a no-op (abstract-logging's nullLogger) - every app.log.info/.error
-    // call in this file, including the "Stage 2 ready."/"Output scan ready." warmup
-    // lines the Phase 7 plan explicitly required to be visible, was silently
+    // Without this, Fastify's default logger is a no-op (abstract-logging's
+    // nullLogger) - every app.log.info/.error call in this file, including the
+    // "Stage 2 ready."/"Output scan ready." warmup lines, would be silently
     // swallowed in the deployed container. `true` -> pino at its default "info"
     // level, JSON to stdout - exactly what `docker logs` captures.
     logger: true,
     bodyLimit: ENV.BODY_LIMIT_BYTES, // R3: deliberate limit for real LLM payloads
-    // Phase: /demo/scan's per-IP rate limiting needs the real client IP, not Caddy's
-    // (the deployed VM puts Caddy in front of this service - see PHASE7_RUNBOOK.md §5).
+    // /demo/scan's per-IP rate limiting needs the real client IP, not Caddy's
+    // (the deployed VM puts Caddy in front of this service).
     // Caddy's reverse_proxy sets X-Forwarded-For by default; trustProxy makes
     // req.ip read it instead of the immediate socket peer. No other route reads
     // req.ip today (/v1 auth is per-key, not IP-based), so this has no effect on
